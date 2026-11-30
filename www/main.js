@@ -78,6 +78,7 @@ import initWasm, {
     inspect_certificates,
     encrypt_bytes,
     decrypt_bytes,
+    generate_text_diff,
     generate_unified_text_diff,
     parse_qr_codes_batch,
     list_ascii_fonts,
@@ -538,7 +539,7 @@ const toolGroups = [
             {
                 id: 'converter-diff',
                 label: 'Text Diff',
-                description: 'Two texts compared line by line (patience diff, as git does)',
+                description: 'Two texts side by side, the changed words marked',
             },
         ],
     },
@@ -807,6 +808,9 @@ const state = {
     // The last reading, and the timer that keeps "next runs" from going stale.
     cron: { reading: null, timer: null },
     diffTimer: null,
+    // The old text's lines (the unchanged ones are drawn from them), the drawn
+    // change blocks, and which one Next/Previous is on.
+    diff: { left: [], changes: [], current: -1 },
     dataOverrides: {},
     dataTables: [],
     dataSchemaTimer: null,
@@ -954,6 +958,8 @@ const embedFields = {
     'coder-hash': () => coderTextFields(),
     'converter-ipv4': () => ({ input: 'ipv4Input' }),
     'converter-timestamp': () => ({ input: 'timestampInput' }),
+    // The selection is the original; what it is compared with gets pasted beside it.
+    'converter-diff': () => ({ input: 'diffLeftInput' }),
     'generator-cron': () => ({ input: 'cronInput' }),
     // Drawn at once rather than after the typing pause, so Replace takes the new art.
     'generator-ascii': () => ({
@@ -1412,6 +1418,9 @@ function cacheElements() {
     elements.diffSummary = document.getElementById('diffSummary');
     elements.diffClear = document.getElementById('diffClear');
     elements.diffSwap = document.getElementById('diffSwap');
+    elements.diffPrev = document.getElementById('diffPrev');
+    elements.diffNext = document.getElementById('diffNext');
+    elements.diffCopy = document.getElementById('diffCopy');
     elements.cryptoDirEncrypt = document.getElementById('cryptoDirEncrypt');
     elements.cryptoDirDecrypt = document.getElementById('cryptoDirDecrypt');
     elements.cryptoAlgorithm = document.getElementById('cryptoAlgorithm');
@@ -1881,6 +1890,10 @@ function bindUI() {
     elements.diffRightInput?.addEventListener('input', handleDiffInput);
     elements.diffClear?.addEventListener('click', handleDiffClear);
     elements.diffSwap?.addEventListener('click', handleDiffSwap);
+    elements.diffPrev?.addEventListener('click', () => goToChange(-1));
+    elements.diffNext?.addEventListener('click', () => goToChange(1));
+    elements.diffCopy?.addEventListener('click', copyDiffPatch);
+    elements.diffOutput?.addEventListener('click', expandDiffGap);
 
     elements.certInput?.addEventListener('input', scheduleCertInspector);
     elements.certSample?.addEventListener('click', () => {
@@ -5949,24 +5962,23 @@ function generateDiff() {
     const show = (html, summary) => {
         if (elements.diffOutput) elements.diffOutput.innerHTML = html;
         if (elements.diffSummary) elements.diffSummary.textContent = summary;
+        const changes = [...(elements.diffOutput?.querySelectorAll('.diff-block') ?? [])];
+        state.diff = { ...state.diff, changes, current: -1 };
+        updateDiffNav();
     };
     if (!leftText && !rightText) {
         show('', 'Paste text on both sides');
         return;
     }
     try {
-        const unifiedDiff = generate_unified_text_diff(
-            leftText,
-            rightText,
-            'original.txt',
-            'modified.txt'
-        );
-        if (!unifiedDiff) {
-            show('', 'Identical');
+        const { blocks, stats } = generate_text_diff(leftText, rightText);
+        if (!blocks.length) {
+            show('<div class="empty">The two texts are identical</div>', 'Identical');
             return;
         }
-        const { additions, deletions } = analyzeDiffStats(unifiedDiff);
-        show(highlightDiffOutput(unifiedDiff), `+${additions} −${deletions}`);
+        state.diff.left = diffLines(leftText);
+        const count = `${blocks.length} change${blocks.length === 1 ? '' : 's'}`;
+        show(renderDiff(blocks), `${count} · +${stats.additions} −${stats.deletions}`);
         setStatus('');
     } catch (error) {
         console.error('Diff generation failed:', error);
@@ -5974,32 +5986,121 @@ function generateDiff() {
     }
 }
 
-// A div per line so a changed line is tinted across the whole width.
-function highlightDiffOutput(diffText) {
-    return diffText
-        .replace(/\n$/, '')
-        .split('\n')
-        .map((line) => {
-            let kind = '';
-            if (line.startsWith('+++') || line.startsWith('---')) kind = 'file';
-            else if (line.startsWith('@@')) kind = 'hunk';
-            else if (line.startsWith('+')) kind = 'addition';
-            else if (line.startsWith('-')) kind = 'deletion';
-            return `<div${kind ? ` class="${kind}"` : ''}>${escapeHTML(line) || ' '}</div>`;
-        })
-        .join('');
+// Cut as wasm_core's str::lines() cuts: the blocks index into these lines, and
+// the unchanged ones between blocks are drawn from them.
+function diffLines(text) {
+    const lines = text.split(/\r?\n/);
+    if (lines.at(-1) === '') lines.pop();
+    return lines;
 }
 
-// The +++/--- file headers are not changed lines.
-function analyzeDiffStats(diffText) {
-    let additions = 0;
-    let deletions = 0;
-    for (const line of diffText.split('\n')) {
-        if (line.startsWith('+++') || line.startsWith('---')) continue;
-        if (line.startsWith('+')) additions++;
-        else if (line.startsWith('-')) deletions++;
+// Unchanged lines kept around each change; the rest fold into a row that opens them.
+const DIFF_CONTEXT = 3;
+
+function diffCode(kind, segments) {
+    const text = segments
+        .map(({ text, changed }) =>
+            changed ? `<mark>${escapeHTML(text)}</mark>` : escapeHTML(text)
+        )
+        .join('');
+    return `<span class="code ${kind}">${text}</span>`;
+}
+
+function diffRow(oldNumber, oldCode, newNumber, newCode) {
+    return `<div class="diff-row"><span class="ln">${oldNumber}</span>${oldCode}<span class="ln">${newNumber}</span>${newCode}</div>`;
+}
+
+// Lines that are the same on both sides, from oldStart and newStart on.
+function unchangedRows(oldStart, newStart, count) {
+    let html = '';
+    for (let i = 0; i < count; i++) {
+        const code = `<span class="code">${escapeHTML(state.diff.left[oldStart + i] ?? '')}</span>`;
+        html += diffRow(oldStart + i + 1, code, newStart + i + 1, code);
     }
-    return { additions, deletions };
+    return html;
+}
+
+// A run of unchanged lines: the context next to each change, and a row standing
+// for the rest. The text's first and last runs have a change on one side only.
+function unchangedRun(oldStart, newStart, count, first, last) {
+    const before = first ? 0 : DIFF_CONTEXT;
+    const after = last ? 0 : DIFF_CONTEXT;
+    // A fold that would hide a line or two costs more to read than the lines.
+    if (count <= before + after + 2) return unchangedRows(oldStart, newStart, count);
+    const hidden = count - before - after;
+    return (
+        unchangedRows(oldStart, newStart, before) +
+        `<button type="button" class="diff-gap" data-old="${oldStart + before}" data-new="${newStart + before}" data-count="${hidden}">` +
+        `${hidden.toLocaleString()} unchanged lines</button>` +
+        unchangedRows(oldStart + count - after, newStart + count - after, after)
+    );
+}
+
+// Side by side: the old and new lines of a block paired in order, the longer
+// side's extra lines against an empty cell.
+function renderDiff(blocks) {
+    let html = '';
+    let oldAt = 0;
+    let newAt = 0;
+    blocks.forEach((block, index) => {
+        html += unchangedRun(oldAt, newAt, block.old_start - oldAt, index === 0, false);
+        html += '<div class="diff-block">';
+        for (let i = 0; i < Math.max(block.old.length, block.new.length); i++) {
+            const oldLine = block.old[i];
+            const newLine = block.new[i];
+            html += diffRow(
+                oldLine ? block.old_start + i + 1 : '',
+                oldLine ? diffCode('del', oldLine) : '<span class="code none"></span>',
+                newLine ? block.new_start + i + 1 : '',
+                newLine ? diffCode('add', newLine) : '<span class="code none"></span>'
+            );
+        }
+        html += '</div>';
+        oldAt = block.old_start + block.old.length;
+        newAt = block.new_start + block.new.length;
+    });
+    html += unchangedRun(oldAt, newAt, state.diff.left.length - oldAt, false, true);
+    return html;
+}
+
+function expandDiffGap(event) {
+    const gap = event.target.closest('.diff-gap');
+    if (!gap) return;
+    const { old, new: start, count } = gap.dataset;
+    gap.outerHTML = unchangedRows(Number(old), Number(start), Number(count));
+}
+
+function updateDiffNav() {
+    const { changes, current } = state.diff;
+    if (elements.diffPrev) elements.diffPrev.disabled = current <= 0;
+    if (elements.diffNext) elements.diffNext.disabled = current >= changes.length - 1;
+}
+
+// One change after another, centred, with a bar beside the one arrived at.
+function goToChange(step) {
+    const { changes, current } = state.diff;
+    const next = Math.min(Math.max(current + step, 0), changes.length - 1);
+    if (next < 0) return;
+    changes[current]?.classList.remove('current');
+    changes[next].classList.add('current');
+    changes[next].scrollIntoView({ block: 'center' });
+    state.diff.current = next;
+    elements.diffSummary.textContent = elements.diffSummary.textContent.replace(
+        /^(\d+ of )?/,
+        `${next + 1} of `
+    );
+    updateDiffNav();
+}
+
+function copyDiffPatch() {
+    if (!state.wasmReady) return;
+    const patch = generate_unified_text_diff(
+        elements.diffLeftInput?.value || '',
+        elements.diffRightInput?.value || '',
+        'original.txt',
+        'modified.txt'
+    );
+    if (patch) copyText(patch, 'patch');
 }
 
 function handleDiffSwap() {

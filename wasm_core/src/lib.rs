@@ -3987,11 +3987,11 @@ fn find_matching_paren(src: &str, open_idx: usize) -> Option<usize> {
     None
 }
 
-/// Generate a text diff between two inputs using patience diff algorithm
+/// The lines that differ between two texts, with the changed words in each
+/// marked: `{ blocks: [{ old_start, new_start, old, new }], stats }`.
 #[wasm_bindgen]
 pub fn generate_text_diff(old_text: &str, new_text: &str) -> Result<JsValue, JsValue> {
-    let config = diff::DiffConfig::default();
-    let result = diff::generate_diff(old_text, new_text, &config);
+    let result = diff::generate_diff(old_text, new_text);
     serde_wasm_bindgen::to_value(&result).map_err(|err| JsValue::from_str(&err.to_string()))
 }
 
@@ -4003,8 +4003,7 @@ pub fn generate_unified_text_diff(
     old_name: &str,
     new_name: &str,
 ) -> String {
-    let config = diff::DiffConfig::default();
-    diff::generate_unified_diff(old_text, new_text, old_name, new_name, &config)
+    diff::generate_unified_diff(old_text, new_text, old_name, new_name)
 }
 
 #[cfg(test)]

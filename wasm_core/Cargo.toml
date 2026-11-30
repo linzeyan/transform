@@ -43,7 +43,9 @@ rmp-serde = "1"
 serde_bytes = "0.11"
 regex = "1"
 json2toon_rs = "0.2"
-similar = "2.6"
+# inline: changed words within a changed line; unicode: words by UAX #29, so CJK
+# compares per character; wasm32_web_time: a deadline that works in a browser.
+similar = { version = "2.6", features = ["inline", "unicode", "wasm32_web_time"] }
 rmpv = "1"
 bcrypt = "0.15"
 argon2 = { version = "0.5", features = ["std"] }

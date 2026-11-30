@@ -938,12 +938,19 @@ fn diff_tool_generates_structured_diff_output() {
         generate_text_diff("line 1\nline 2\nline 3", "line 1\nline 2\nline 4")
             .expect("generate text diff"),
     );
-    let binding = Vec::new();
-    let lines = diff_result
-        .get("lines")
+    // Only the changed line comes back, its changed word marked; the page
+    // draws the unchanged lines from its own text.
+    let blocks = diff_result
+        .get("blocks")
         .and_then(|v| v.as_array())
-        .unwrap_or(&binding);
-    assert_eq!(lines.len(), 4); // 3 context + 1 deletion + 1 addition = 5 lines, but let's check the actual count
+        .expect("blocks array");
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].get("old_start").and_then(|v| v.as_u64()), Some(2));
+    let added = &blocks[0]["new"][0];
+    assert_eq!(added[0]["text"], "line ");
+    assert_eq!(added[0]["changed"], false);
+    assert_eq!(added[1]["text"], "4");
+    assert_eq!(added[1]["changed"], true);
 
     // Check that we have the expected diff structure
     let stats = diff_result
@@ -983,10 +990,10 @@ fn diff_tool_handles_identical_texts() {
         .expect("stats object");
     let additions = stats.get("additions").and_then(|v| v.as_u64()).unwrap_or(0);
     let deletions = stats.get("deletions").and_then(|v| v.as_u64()).unwrap_or(0);
-    let context = stats.get("context").and_then(|v| v.as_u64()).unwrap_or(0);
+    let unchanged = stats.get("unchanged").and_then(|v| v.as_u64()).unwrap_or(0);
     assert_eq!(additions, 0);
     assert_eq!(deletions, 0);
-    assert_eq!(context, 2);
+    assert_eq!(unchanged, 2);
 }
 
 /// Test that the image converter workspace includes range input controls for quality/compression.

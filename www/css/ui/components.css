@@ -1072,31 +1072,84 @@ kbd {
     opacity: 0.45;
 }
 
-/* Unified diff: whole-line tints, as the editor's diff view draws them. */
+/*
+ * Side by side, as the editor's diff view draws it: whole-line tints, the
+ * changed words in a stronger one. A line too long for its half wraps rather
+ * than pushing the other half out of view.
+ */
 .diff {
-    padding-inline: 0;
+    padding: 0;
+    white-space: normal;
 }
 
-.diff > div {
-    width: max-content;
-    min-width: 100%;
-    padding: 0 var(--ui-pad);
+.diff-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
 }
 
-.diff > .addition {
-    background: var(--ui-diff-add);
+.diff .ln {
+    min-width: 5ch;
+    padding: 0 1ch;
+    color: var(--ui-faint);
+    text-align: right;
+    user-select: none;
 }
 
-.diff > .deletion {
+.diff .code {
+    padding-right: var(--ui-pad);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.diff .code.del {
     background: var(--ui-diff-del);
 }
 
-.diff > .hunk {
-    color: var(--ui-accent);
+.diff .code.add {
+    background: var(--ui-diff-add);
 }
 
-.diff > .file {
+.diff .code.none {
+    background: repeating-linear-gradient(-45deg, transparent 0 4px, var(--ui-diff-fill) 4px 5px);
+}
+
+.diff mark {
+    color: inherit;
+    border-radius: 2px;
+}
+
+.diff .del mark {
+    background: var(--ui-diff-del-word);
+}
+
+.diff .add mark {
+    background: var(--ui-diff-add-word);
+}
+
+/* The change Next / Previous arrived at. */
+.diff-block.current {
+    box-shadow: inset 2px 0 var(--ui-accent);
+}
+
+.diff-gap {
+    display: block;
+    width: 100%;
+    padding: 2px var(--ui-pad);
+    border: 0;
+    border-block: 1px solid var(--ui-border);
+    background: var(--ui-hover);
     color: var(--ui-muted);
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
+}
+
+.diff-gap::before {
+    content: '⋯ ';
+}
+
+.diff-gap:hover {
+    color: var(--ui-fg);
 }
 
 /* ---- Cron ---- */

@@ -50,6 +50,9 @@
     --ui-kbd-border: var(--ui-border);
     --ui-diff-add: color-mix(in srgb, var(--ui-success) 14%, transparent);
     --ui-diff-del: color-mix(in srgb, var(--ui-danger) 14%, transparent);
+    --ui-diff-add-word: color-mix(in srgb, var(--ui-success) 40%, transparent);
+    --ui-diff-del-word: color-mix(in srgb, var(--ui-danger) 40%, transparent);
+    --ui-diff-fill: var(--ui-border);
 
     color-scheme: dark;
 }
@@ -132,6 +135,9 @@
     --ui-kbd-border: var(--vscode-keybindingLabel-border);
     --ui-diff-add: var(--vscode-diffEditor-insertedLineBackground);
     --ui-diff-del: var(--vscode-diffEditor-removedLineBackground);
+    --ui-diff-add-word: var(--vscode-diffEditor-insertedTextBackground);
+    --ui-diff-del-word: var(--vscode-diffEditor-removedTextBackground);
+    --ui-diff-fill: var(--vscode-diffEditor-diagonalFill);
 }
 
 /*

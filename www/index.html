@@ -2149,7 +2149,7 @@
                     </div>
                 </div>
 
-                <!-- Text Diff: two texts above, their unified diff below. -->
+                <!-- Text Diff: two texts above, the lines that differ side by side below. -->
                 <div id="diffWorkspace" class="tool-body" hidden>
                     <div class="split">
                         <section class="pane">
@@ -2217,16 +2217,34 @@
                             <span class="meta" id="diffSummary"></span>
                             <div class="pane-actions">
                                 <button
+                                    id="diffPrev"
                                     class="icon-btn"
                                     type="button"
-                                    title="Copy"
-                                    data-copy-from="diffOutput"
+                                    title="Previous change"
+                                    disabled
+                                >
+                                    <svg class="i"><use href="#i-up" /></svg>
+                                </button>
+                                <button
+                                    id="diffNext"
+                                    class="icon-btn"
+                                    type="button"
+                                    title="Next change"
+                                    disabled
+                                >
+                                    <svg class="i"><use href="#i-down" /></svg>
+                                </button>
+                                <button
+                                    id="diffCopy"
+                                    class="icon-btn"
+                                    type="button"
+                                    title="Copy as patch"
                                 >
                                     <svg class="i"><use href="#i-copy" /></svg>
                                 </button>
                             </div>
                         </header>
-                        <pre id="diffOutput" class="editor diff"></pre>
+                        <div id="diffOutput" class="editor diff"></div>
                     </section>
                 </div>
             </main>
