@@ -22,6 +22,10 @@
                 <path d="M3 5.5h10M10.5 3 13 5.5 10.5 8M13 10.5H3M5.5 8 3 10.5 5.5 13" />
             </symbol>
             <symbol id="i-clear" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></symbol>
+            <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5" /></symbol>
+            <symbol id="i-alert" viewBox="0 0 16 16">
+                <path d="M8 2.5 14 13H2L8 2.5ZM8 6.5v3M8 11.25v.25" />
+            </symbol>
             <symbol id="i-search" viewBox="0 0 16 16">
                 <circle cx="7" cy="7" r="4.5" />
                 <path d="M10.5 10.5 14 14" />
@@ -1753,6 +1757,52 @@
                             </select>
                         </label>
                     </div>
+                    <div class="bar" role="group" aria-label="Style">
+                        <label class="field">
+                            <span class="label">Dots</span>
+                            <input type="color" id="qrDark" value="#000000" />
+                        </label>
+                        <label class="field">
+                            <span class="label">Corners</span>
+                            <input type="color" id="qrCorners" value="#000000" />
+                        </label>
+                        <label class="field">
+                            <span class="label">Background</span>
+                            <input type="color" id="qrLight" value="#ffffff" />
+                        </label>
+                        <span class="field" role="group" aria-labelledby="qrLogoLabel">
+                            <span class="label" id="qrLogoLabel">Logo</span>
+                            <button class="btn" type="button" id="qrLogoChoose">
+                                Choose image
+                            </button>
+                            <button
+                                class="icon-btn"
+                                type="button"
+                                id="qrLogoRemove"
+                                title="Remove logo"
+                                aria-label="Remove logo"
+                                hidden
+                            >
+                                <svg class="i"><use href="#i-clear" /></svg>
+                            </button>
+                            <input
+                                type="file"
+                                id="qrLogoFile"
+                                accept="image/png,image/jpeg,image/webp,image/avif,image/svg+xml"
+                                hidden
+                            />
+                        </span>
+                        <label class="range" id="qrLogoSizeRow" hidden>
+                            <span class="label">Logo size</span>
+                            <input type="range" id="qrLogoSize" min="10" max="30" value="20" />
+                            <output id="qrLogoSizeValue" for="qrLogoSize">20%</output>
+                        </label>
+                        <div class="bar-end">
+                            <button class="btn quiet" type="button" id="qrStyleReset" hidden>
+                                Reset style
+                            </button>
+                        </div>
+                    </div>
                     <div class="split">
                         <section class="pane">
                             <header class="pane-head">
@@ -1880,6 +1930,13 @@
                             </header>
                             <p class="notice" id="qrError" hidden></p>
                             <div class="qr-stage" id="qrPreview"></div>
+                            <p
+                                class="qr-verdict"
+                                id="qrVerdict"
+                                role="status"
+                                aria-atomic="true"
+                                hidden
+                            ></p>
                             <ul class="kv qr-payload" id="qrPayload" hidden></ul>
                         </section>
                     </div>

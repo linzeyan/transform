@@ -35,6 +35,7 @@
     --ui-focus: var(--ui-accent);
     --ui-danger: #ff7b7b;
     --ui-success: #7dcfb6;
+    --ui-warning: #e5c07b;
     --ui-input-bg: var(--ui-sunken);
     --ui-input-border: var(--ui-border);
     --ui-btn-bg: var(--ui-raised);
@@ -72,6 +73,7 @@
         --ui-hover: color-mix(in srgb, var(--ui-fg) 6%, transparent);
         --ui-danger: #c9302c;
         --ui-success: #1f8a5b;
+        --ui-warning: #9a6700;
         --ui-btn-hover: #f0f2f5;
         --ui-primary-fg: #fff;
         --ui-primary-hover: #2554b5;
@@ -118,6 +120,7 @@
     /* Text colours VSCode itself draws that reach 4.5:1 on every built-in theme. */
     --ui-danger: var(--vscode-editorError-foreground);
     --ui-success: var(--vscode-gitDecoration-addedResourceForeground);
+    --ui-warning: var(--vscode-editorWarning-foreground);
     --ui-input-bg: var(--vscode-input-background);
     --ui-input-border: var(--vscode-input-border, transparent);
     --ui-btn-bg: var(--vscode-button-secondaryBackground, transparent);

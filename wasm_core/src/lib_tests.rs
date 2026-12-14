@@ -224,37 +224,140 @@ fn parse_qr_codes_decodes_png_payload() {
 }
 
 #[test]
-fn parse_qr_codes_batch_processes_multiple_images() {
-    let build_qr = |text: &str| {
-        let code =
-            QrCode::with_error_correction_level(text.as_bytes(), EcLevel::M).expect("qr build");
-        let image = code
-            .render::<Luma<u8>>()
-            .min_dimensions(250, 250)
-            .max_dimensions(250, 250)
-            .build();
-        let mut buf = Vec::new();
-        let mut cursor = std::io::Cursor::new(&mut buf);
-        DynamicImage::ImageLuma8(image)
-            .write_to(&mut cursor, ImageFormat::Png)
-            .expect("encode png");
-        buf
-    };
+#[ignore = "needs QR_FIXTURES from docs/scripts/qr-scenes.sh"]
+fn reads_qr_codes_in_realistic_scenes() {
+    let dir = std::path::PathBuf::from(std::env::var("QR_FIXTURES").expect("QR_FIXTURES"));
+    let manifest: BTreeMap<String, Vec<String>> =
+        serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).expect("manifest"))
+            .expect("manifest json");
+    let mut failed = Vec::new();
+    for (file, expected) in &manifest {
+        let bytes = std::fs::read(dir.join(file)).expect("scene");
+        let start = std::time::Instant::now();
+        let outcome = parse_qr_codes_native(&bytes).map(|found| {
+            let mut payloads: Vec<String> = found.into_iter().map(|r| r.payload).collect();
+            payloads.sort();
+            payloads
+        });
+        let ms = start.elapsed().as_millis();
+        let ok = outcome.as_ref() == Ok(expected);
+        println!(
+            "{} {file} {ms}ms {outcome:?}",
+            if ok { "ok  " } else { "FAIL" }
+        );
+        if !ok {
+            failed.push(file.clone());
+        }
+    }
+    assert!(failed.is_empty(), "unread scenes: {failed:?}");
+}
 
-    let first = build_qr("alpha");
-    let second = build_qr("beta");
-    let batch = vec![
-        ("first.png".to_string(), first),
-        ("second.png".to_string(), second),
-    ];
-    let results = parse_qr_codes_batch_native(batch);
-    assert_eq!(results.len(), 2);
-    assert_eq!(results[0].file_name, "first.png");
-    assert_eq!(results[1].file_name, "second.png");
-    assert!(results[0].error.is_none());
-    assert!(results[1].error.is_none());
-    assert_eq!(results[0].results[0].payload, "alpha");
-    assert_eq!(results[1].results[0].payload, "beta");
+fn draw_qr(
+    canvas: &mut image::GrayImage,
+    text: &str,
+    ecc: EcLevel,
+    (x, y): (u32, u32),
+    module: u32,
+    flip: impl Fn(usize, usize) -> bool,
+) {
+    let code = QrCode::with_error_correction_level(text.as_bytes(), ecc).expect("qr build");
+    let n = code.width();
+    let colors = code.to_colors();
+    for row in 0..n + 8 {
+        for col in 0..n + 8 {
+            let dark = if row < 4 || col < 4 || row >= n + 4 || col >= n + 4 {
+                false
+            } else {
+                let (r, c) = (row - 4, col - 4);
+                let finder = (r < 9 && c < 9) || (r < 9 && c >= n - 8) || (r >= n - 8 && c < 9);
+                let flipped = !finder && r != 6 && c != 6 && flip(r, c);
+                (colors[r * n + c] == qrcode::Color::Dark) != flipped
+            };
+            for dy in 0..module {
+                for dx in 0..module {
+                    canvas.put_pixel(
+                        x + col as u32 * module + dx,
+                        y + row as u32 * module + dy,
+                        Luma([if dark { 0 } else { 255 }]),
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn png_bytes(image: image::GrayImage) -> Vec<u8> {
+    let mut buf = Vec::new();
+    DynamicImage::ImageLuma8(image)
+        .write_to(&mut std::io::Cursor::new(&mut buf), ImageFormat::Png)
+        .expect("encode png");
+    buf
+}
+
+fn third_of_modules(r: usize, c: usize) -> bool {
+    (r * 7 + c * 13).is_multiple_of(3)
+}
+
+#[test]
+fn parse_qr_codes_reads_the_good_code_beside_an_unreadable_one() {
+    let mut canvas = image::GrayImage::from_pixel(900, 400, Luma([200]));
+    draw_qr(&mut canvas, "intact", EcLevel::M, (40, 60), 7, |_, _| false);
+    let damaged = "damaged beyond repair";
+    draw_qr(
+        &mut canvas,
+        damaged,
+        EcLevel::L,
+        (480, 60),
+        7,
+        third_of_modules,
+    );
+    let found = parse_qr_codes_native(&png_bytes(canvas)).expect("decode");
+    let payloads: Vec<_> = found.iter().map(|r| r.payload.as_str()).collect();
+    assert_eq!(payloads, ["intact"]);
+}
+
+#[test]
+fn parse_qr_codes_says_a_found_code_could_not_be_read() {
+    let mut canvas = image::GrayImage::from_pixel(500, 400, Luma([200]));
+    let damaged = "damaged beyond repair";
+    draw_qr(
+        &mut canvas,
+        damaged,
+        EcLevel::L,
+        (60, 60),
+        7,
+        third_of_modules,
+    );
+    let err = parse_qr_codes_native(&png_bytes(canvas)).expect_err("unreadable");
+    assert_eq!(err, "found 1 QR code but could not read it");
+}
+
+#[test]
+fn parse_qr_codes_reads_a_light_code_on_dark() {
+    let mut canvas = image::GrayImage::from_pixel(1200, 900, Luma([200]));
+    draw_qr(
+        &mut canvas,
+        "dark mode",
+        EcLevel::M,
+        (500, 300),
+        8,
+        |_, _| false,
+    );
+    image::imageops::invert(&mut canvas);
+    let found = parse_qr_codes_native(&png_bytes(canvas)).expect("decode");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].payload, "dark mode");
+}
+
+#[test]
+fn parse_qr_codes_reads_a_blurred_code_in_a_larger_image() {
+    let text = "otpauth://totp/Example:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example";
+    let mut canvas = image::GrayImage::from_pixel(1600, 1200, Luma([170]));
+    draw_qr(&mut canvas, text, EcLevel::M, (500, 300), 5, |_, _| false);
+    let blurred = image::imageops::blur(&canvas, 2.2);
+    let found = parse_qr_codes_native(&png_bytes(blurred)).expect("decode");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].payload, text);
 }
 
 #[test]
@@ -271,6 +374,7 @@ fn generate_qr_code_accepts_custom_ecc_level() {
         wifi_ssid: None,
         custom_string: Some("hello-ecc".into()),
         qr_ecc: Some("L".into()),
+        ..Default::default()
     };
 
     let res = generate_qr_code_internal("custom", "png", req).expect("generate qr");
@@ -313,9 +417,7 @@ fn parse_qr_codes_finds_none_in_a_plain_image() {
     DynamicImage::ImageLuma8(image)
         .write_to(&mut std::io::Cursor::new(&mut buf), ImageFormat::Png)
         .expect("encode png");
-    let results = parse_qr_codes_batch_native(vec![("plain.png".into(), buf)]);
-    assert!(results[0].error.is_none());
-    assert!(results[0].results.is_empty());
+    assert_eq!(parse_qr_codes_native(&buf), Ok(Vec::new()));
 }
 
 #[test]
@@ -2169,4 +2271,77 @@ fn json_schema_rows_respect_constraints() {
             assert!(row["note"].is_i64(), "{row}");
         }
     }
+}
+
+fn logo_png() -> Vec<u8> {
+    let logo = image::RgbaImage::from_fn(96, 64, |x, y| {
+        if (x as i32 - 48).pow(2) + (y as i32 - 32).pow(2) < 900 {
+            image::Rgba([220, 40, 60, 255])
+        } else {
+            image::Rgba([0, 0, 0, 0])
+        }
+    });
+    let mut buf = Vec::new();
+    DynamicImage::ImageRgba8(logo)
+        .write_to(&mut std::io::Cursor::new(&mut buf), ImageFormat::Png)
+        .expect("encode logo");
+    buf
+}
+
+fn styled(format: &str, ecc: &str, logo_size: f64, dark: &str, light: &str) -> QrResponse {
+    generate_qr_code_internal(
+        "custom",
+        format,
+        QrRequest {
+            custom_string: Some("https://example.com/menu".into()),
+            qr_ecc: Some(ecc.into()),
+            qr_dark: Some(dark.into()),
+            qr_light: Some(light.into()),
+            qr_corners: Some("#c0143c".into()),
+            qr_logo: Some(logo_png()),
+            qr_logo_size: Some(logo_size),
+            ..Default::default()
+        },
+    )
+    .expect("styled qr")
+}
+
+#[test]
+fn styled_qr_with_a_logo_still_reads_as_its_text() {
+    let qr = styled("png", "H", 0.22, "#1b2a4a", "#fff8e7");
+    assert!(qr.reads_back);
+    assert_eq!((qr.width, qr.height), (250, 250));
+    let bytes = B64_STD.decode(qr.data_base64.as_bytes()).expect("base64");
+    let found = parse_qr_codes_native(&bytes).expect("decode");
+    assert_eq!(found[0].payload, "https://example.com/menu");
+    let image = image::load_from_memory(&bytes).expect("png").to_rgb8();
+    let centre = image.get_pixel(125, 125).0;
+    assert_eq!(centre, [220, 40, 60], "the logo sits in the middle");
+}
+
+#[test]
+fn styled_qr_says_when_the_logo_covers_too_much() {
+    // Level L corrects 7%; a logo over 30% of the width hides far more than that.
+    let qr = styled("png", "L", 0.3, "#000000", "#ffffff");
+    assert!(!qr.reads_back);
+}
+
+#[test]
+fn styled_qr_reports_contrast_and_light_on_dark() {
+    let qr = styled("png", "H", 0.1, "#f0f0f0", "#202020");
+    assert!(qr.light_on_dark);
+    let close = styled("png", "H", 0.1, "#777777", "#999999");
+    assert!(close.contrast < 2.0, "contrast {}", close.contrast);
+}
+
+#[test]
+fn styled_svg_keeps_colours_and_embeds_the_logo() {
+    let qr = styled("svg", "H", 0.2, "#1b2a4a", "#fff8e7");
+    let svg =
+        String::from_utf8(B64_STD.decode(qr.data_base64.as_bytes()).expect("b64")).expect("utf8");
+    assert!(svg.contains(r##"fill="#1b2a4a""##));
+    assert!(svg.contains(r##"fill="#fff8e7""##));
+    assert!(svg.contains(r##"fill="#c0143c""##));
+    assert!(svg.contains(r#"href="data:image/png;base64,"#));
+    assert!(qr.reads_back);
 }

@@ -1,7 +1,6 @@
 // Core Wasm entry: binds Rust helpers (converters, encoders, generators) into JS via wasm_bindgen.
 use std::collections::{BTreeMap, HashSet};
 use std::convert::TryInto;
-use std::io::Cursor;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
 use std::sync::OnceLock;
@@ -24,14 +23,12 @@ use crc::{CRC_32_ISCSI, CRC_64_ECMA_182, CRC_64_GO_ISO, Crc};
 use data_encoding::{BASE32, BASE32_NOPAD, BASE32HEX, BASE32HEX_NOPAD};
 use hmac::digest::KeyInit;
 use hmac::{Hmac, Mac};
-use image::{DynamicImage, ImageBuffer, ImageFormat, Luma};
 use js_sys::Date;
 use md5::Md5;
 use num_bigint::BigInt;
 use password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
-use qrcode::{EcLevel, QrCode, render::svg};
+use qrcode::EcLevel;
 use regex::Regex;
-use rqrr::PreparedImage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha1::Sha1;
@@ -49,6 +46,8 @@ mod convert;
 mod cron;
 mod diff;
 mod images;
+mod qr_draw;
+mod qr_read;
 mod timestamp;
 
 pub use crate::ascii::{generate_ascii_art, list_ascii_fonts};
@@ -433,6 +432,11 @@ struct QrRequest {
     wifi_ssid: Option<String>,
     custom_string: Option<String>,
     qr_ecc: Option<String>,
+    qr_dark: Option<String>,
+    qr_light: Option<String>,
+    qr_corners: Option<String>,
+    qr_logo: Option<Vec<u8>>,
+    qr_logo_size: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -447,6 +451,9 @@ struct QrResponse {
     data_base64: String,
     data_url: String,
     download_name: String,
+    reads_back: bool,
+    contrast: f64,
+    light_on_dark: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -496,27 +503,31 @@ fn generate_qr_code_internal(
     let content = build_qr_payload(qr_kind, &payload)?;
     let ecc_level = parse_qr_ecc_level(payload.qr_ecc.as_deref());
     let fmt = format.trim().to_ascii_lowercase();
-
-    let (data_base64, mime) = match fmt.as_str() {
-        "png" => encode_bitmap_qr(&content, ImageFormat::Png, ecc_level)?,
-        "jpg" | "jpeg" => encode_bitmap_qr(&content, ImageFormat::Jpeg, ecc_level)?,
-        "webp" => encode_bitmap_qr(&content, ImageFormat::WebP, ecc_level)?,
-        "svg" => encode_svg_qr(&content, ecc_level)?,
-        _ => return Err("format must be png, jpg, svg, or webp".into()),
+    let dark = qr_draw::parse_hex(payload.qr_dark.as_deref(), [0, 0, 0])?;
+    let style = qr_draw::Style {
+        dark,
+        light: qr_draw::parse_hex(payload.qr_light.as_deref(), [255, 255, 255])?,
+        corners: qr_draw::parse_hex(payload.qr_corners.as_deref(), dark)?,
+        logo: payload.qr_logo.as_deref().filter(|bytes| !bytes.is_empty()),
+        logo_size: payload.qr_logo_size.unwrap_or(0.2),
     };
+    let drawn = qr_draw::draw(&content, ecc_level, &fmt, QR_CODE_SIZE, &style)?;
 
     let ext = if fmt == "jpeg" { "jpg" } else { fmt.as_str() };
-    let data_url = format!("data:{};base64,{}", mime, data_base64);
+    let data_url = format!("data:{};base64,{}", drawn.mime, drawn.data_base64);
     Ok(QrResponse {
         kind: qr_kind.as_str().into(),
         payload: content,
         format: ext.into(),
-        mime,
-        width: QR_CODE_SIZE,
-        height: QR_CODE_SIZE,
-        data_base64,
+        mime: drawn.mime.into(),
+        width: drawn.size,
+        height: drawn.size,
+        data_base64: drawn.data_base64,
         data_url,
         download_name: format!("qr-{}.{}", qr_kind.as_str(), ext),
+        reads_back: drawn.reads_back,
+        contrast: drawn.contrast,
+        light_on_dark: drawn.light_on_dark,
     })
 }
 
@@ -641,50 +652,6 @@ fn parse_qr_ecc_level(raw: Option<&str>) -> EcLevel {
     }
 }
 
-fn render_qr_code_matrix(content: &str, ecc: EcLevel) -> Result<QrCode, String> {
-    QrCode::with_error_correction_level(content.as_bytes(), ecc)
-        .map_err(|err| format!("invalid QR content: {err}"))
-}
-
-fn render_qr_image(content: &str, ecc: EcLevel) -> Result<ImageBuffer<Luma<u8>, Vec<u8>>, String> {
-    let code = render_qr_code_matrix(content, ecc)?;
-    Ok(code
-        .render::<Luma<u8>>()
-        .min_dimensions(QR_CODE_SIZE, QR_CODE_SIZE)
-        .max_dimensions(QR_CODE_SIZE, QR_CODE_SIZE)
-        .build())
-}
-
-fn encode_bitmap_qr(
-    content: &str,
-    format: ImageFormat,
-    ecc: EcLevel,
-) -> Result<(String, String), String> {
-    let image = render_qr_image(content, ecc)?;
-    let mut buffer = Vec::new();
-    let mut cursor = Cursor::new(&mut buffer);
-    DynamicImage::ImageLuma8(image)
-        .write_to(&mut cursor, format)
-        .map_err(|err| format!("encode image failed: {err}"))?;
-    let mime = match format {
-        ImageFormat::Png => "image/png",
-        ImageFormat::Jpeg => "image/jpeg",
-        ImageFormat::WebP => "image/webp",
-        _ => "image/octet-stream",
-    };
-    Ok((STANDARD.encode(buffer), mime.into()))
-}
-
-fn encode_svg_qr(content: &str, ecc: EcLevel) -> Result<(String, String), String> {
-    let code = render_qr_code_matrix(content, ecc)?;
-    let svg_text = code
-        .render::<svg::Color>()
-        .min_dimensions(QR_CODE_SIZE, QR_CODE_SIZE)
-        .max_dimensions(QR_CODE_SIZE, QR_CODE_SIZE)
-        .build();
-    Ok((STANDARD.encode(svg_text.as_bytes()), "image/svg+xml".into()))
-}
-
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct QrDecodeResult {
@@ -692,23 +659,6 @@ struct QrDecodeResult {
     encoding: String,
     version: String,
     ecc_level: String,
-}
-
-#[derive(Deserialize, Debug, Clone)]
-#[serde(rename_all = "camelCase")]
-struct QrBatchRequest {
-    /// Original file name from the uploader so we can mirror it in responses.
-    file_name: Option<String>,
-    /// Raw bytes for the image that may contain one or more QR codes.
-    bytes: Vec<u8>,
-}
-
-#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-struct QrBatchResult {
-    file_name: String,
-    results: Vec<QrDecodeResult>,
-    error: Option<String>,
 }
 
 #[wasm_bindgen]
@@ -721,71 +671,36 @@ pub fn parse_qr_codes(bytes: &[u8]) -> Result<JsValue, JsValue> {
         .map_err(|err| JsValue::from_str(&err))
 }
 
-#[wasm_bindgen]
-/// Batch-friendly QR parser that keeps the existing single-image decoder but runs
-/// it per entry so one bad file does not block the rest of the queue.
-pub fn parse_qr_codes_batch(files: JsValue) -> Result<JsValue, JsValue> {
-    let inputs: Vec<QrBatchRequest> = serde_wasm_bindgen::from_value(files)
-        .map_err(|err| JsValue::from_str(&format!("invalid batch payload: {err}")))?;
-    let mut outputs: Vec<QrBatchResult> = Vec::with_capacity(inputs.len());
-    for entry in inputs {
-        let name = entry
-            .file_name
-            .as_deref()
-            .map(str::to_string)
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| "image".to_string());
-        if entry.bytes.is_empty() {
-            outputs.push(QrBatchResult {
-                file_name: name,
-                results: Vec::new(),
-                error: Some("image is empty".into()),
-            });
-            continue;
-        }
-        match parse_qr_codes_internal(&entry.bytes) {
-            Ok(results) => outputs.push(QrBatchResult {
-                file_name: name,
-                results,
-                error: None,
-            }),
-            Err(err) => outputs.push(QrBatchResult {
-                file_name: name,
-                results: Vec::new(),
-                error: Some(err),
-            }),
-        }
-    }
-    serde_wasm_bindgen::to_value(&outputs)
-        .map_err(|err| JsValue::from_str(&format!("failed to serialize batch: {err}")))
-}
-
 fn parse_qr_codes_internal(bytes: &[u8]) -> Result<Vec<QrDecodeResult>, String> {
     if bytes.is_empty() {
         return Err("image is empty".into());
     }
     let decoded =
         image::load_from_memory(bytes).map_err(|err| format!("failed to decode image: {err}"))?;
-    let luma = decoded.to_luma8();
-    let mut prepared = PreparedImage::prepare(luma);
+    let outcome = qr_read::read_codes(&decoded.to_luma8());
     // An image without a code is an answer (none here), not a failure to read it.
-    let grids = prepared.detect_grids();
-    let mut results = Vec::new();
-    for grid in grids {
-        match grid.decode() {
-            Ok((meta, content)) => {
-                let payload = content.clone();
-                results.push(QrDecodeResult {
-                    payload,
-                    encoding: "utf-8".into(),
-                    version: meta.version.0.to_string(),
-                    ecc_level: qr_ecc_letter(meta.ecc_level).into(),
-                });
-            }
-            Err(err) => return Err(format!("decode failed: {err}")),
-        }
+    if outcome.codes.is_empty() && outcome.unreadable > 0 {
+        return Err(format!(
+            "found {} QR code{} but could not read {}",
+            outcome.unreadable,
+            if outcome.unreadable == 1 { "" } else { "s" },
+            if outcome.unreadable == 1 {
+                "it"
+            } else {
+                "them"
+            },
+        ));
     }
-    Ok(results)
+    Ok(outcome
+        .codes
+        .into_iter()
+        .map(|code| QrDecodeResult {
+            payload: code.payload,
+            encoding: "utf-8".into(),
+            version: code.meta.version.0.to_string(),
+            ecc_level: qr_ecc_letter(code.meta.ecc_level).into(),
+        })
+        .collect())
 }
 
 /// rqrr reports the format field's two raw bits, which the QR spec orders M, L, H, Q.
@@ -801,25 +716,6 @@ fn qr_ecc_letter(bits: u16) -> &'static str {
 #[cfg(test)]
 pub(crate) fn parse_qr_codes_native(bytes: &[u8]) -> Result<Vec<QrDecodeResult>, String> {
     parse_qr_codes_internal(bytes)
-}
-
-#[cfg(test)]
-pub(crate) fn parse_qr_codes_batch_native(files: Vec<(String, Vec<u8>)>) -> Vec<QrBatchResult> {
-    files
-        .into_iter()
-        .map(|(file_name, bytes)| match parse_qr_codes_internal(&bytes) {
-            Ok(results) => QrBatchResult {
-                file_name,
-                results,
-                error: None,
-            },
-            Err(err) => QrBatchResult {
-                file_name,
-                results: Vec::new(),
-                error: Some(err),
-            },
-        })
-        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]

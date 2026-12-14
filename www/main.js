@@ -80,7 +80,7 @@ import initWasm, {
     decrypt_bytes,
     generate_text_diff,
     generate_unified_text_diff,
-    parse_qr_codes_batch,
+    parse_qr_codes,
     list_ascii_fonts,
 } from './pkg/wasm_core.js';
 
@@ -800,7 +800,7 @@ const state = {
         timer: null,
     },
     ascii: { align: 'left', timer: null },
-    qr: { mode: 'otp', result: null, timer: null },
+    qr: { mode: 'otp', result: null, timer: null, logo: null, cornersLinked: true },
     ssh: { type: 'ed25519', key: null },
     // Ticks while the input is relative to now ("now - 3d").
     timestampTimer: null,
@@ -825,6 +825,7 @@ const state = {
     qrParse: {
         files: [],
         results: [],
+        run: 0,
     },
     fingerprintFacts: [],
     kdf: { active: 'bcrypt', verifyTimer: null },
@@ -1359,6 +1360,17 @@ function cacheElements() {
     elements.qrError = document.getElementById('qrError');
     elements.qrPreview = document.getElementById('qrPreview');
     elements.qrPayload = document.getElementById('qrPayload');
+    elements.qrVerdict = document.getElementById('qrVerdict');
+    elements.qrDark = document.getElementById('qrDark');
+    elements.qrCorners = document.getElementById('qrCorners');
+    elements.qrLight = document.getElementById('qrLight');
+    elements.qrLogoChoose = document.getElementById('qrLogoChoose');
+    elements.qrLogoRemove = document.getElementById('qrLogoRemove');
+    elements.qrLogoFile = document.getElementById('qrLogoFile');
+    elements.qrLogoSizeRow = document.getElementById('qrLogoSizeRow');
+    elements.qrLogoSize = document.getElementById('qrLogoSize');
+    elements.qrLogoSizeValue = document.getElementById('qrLogoSizeValue');
+    elements.qrStyleReset = document.getElementById('qrStyleReset');
     elements.qrParseDrop = document.getElementById('qrParseDrop');
     elements.qrParseFile = document.getElementById('qrParseFile');
     elements.qrParseResults = document.getElementById('qrParseResults');
@@ -1802,6 +1814,32 @@ function bindUI() {
     elements.qrEccLevel?.addEventListener('change', runQr);
     elements.qrFormat?.addEventListener('change', runQr);
     elements.qrDownload?.addEventListener('click', downloadQrImage);
+    elements.qrDark?.addEventListener('input', () => {
+        if (state.qr.cornersLinked) elements.qrCorners.value = elements.qrDark.value;
+        scheduleQr();
+    });
+    elements.qrCorners?.addEventListener('input', () => {
+        state.qr.cornersLinked = false;
+        scheduleQr();
+    });
+    elements.qrLight?.addEventListener('input', scheduleQr);
+    elements.qrLogoChoose?.addEventListener('click', () => elements.qrLogoFile.click());
+    elements.qrLogoFile?.addEventListener('change', (event) => {
+        const [file] = event.target.files || [];
+        event.target.value = '';
+        if (file) setQrLogo(file);
+    });
+    elements.qrLogoRemove?.addEventListener('click', () => {
+        state.qr.logo = null;
+        renderQrStyle();
+        runQr();
+        elements.qrLogoChoose.focus();
+    });
+    elements.qrLogoSize?.addEventListener('input', () => {
+        elements.qrLogoSizeValue.textContent = `${elements.qrLogoSize.value}%`;
+        scheduleQr();
+    });
+    elements.qrStyleReset?.addEventListener('click', resetQrStyle);
     elements.qrParseFile?.addEventListener('change', (event) => {
         addQrParseFiles(Array.from(event.target.files || []));
         event.target.value = '';
@@ -4819,7 +4857,103 @@ function buildQrPayload() {
         customString: elements.qrCustomString.value,
         // Every kind honours the level: an authenticator code is scanned off screens too.
         qrEcc: elements.qrEccLevel.value,
+        qrDark: elements.qrDark.value,
+        qrCorners: elements.qrCorners.value,
+        qrLight: elements.qrLight.value,
+        qrLogo: state.qr.logo?.bytes,
+        qrLogoSize: Number(elements.qrLogoSize.value) / 100,
     };
+}
+
+const qrDefaultStyle = { dark: '#000000', corners: '#000000', light: '#ffffff' };
+
+function qrStyled() {
+    return (
+        Boolean(state.qr.logo) ||
+        elements.qrDark.value !== qrDefaultStyle.dark ||
+        elements.qrCorners.value !== qrDefaultStyle.corners ||
+        elements.qrLight.value !== qrDefaultStyle.light
+    );
+}
+
+function renderQrStyle() {
+    const logo = state.qr.logo;
+    elements.qrLogoChoose.textContent = logo ? 'Change image' : 'Choose image';
+    elements.qrLogoChoose.title = logo ? logo.name : '';
+    elements.qrLogoRemove.hidden = !logo;
+    elements.qrLogoSizeRow.hidden = !logo;
+    elements.qrStyleReset.hidden = !qrStyled();
+}
+
+function resetQrStyle() {
+    elements.qrDark.value = qrDefaultStyle.dark;
+    elements.qrCorners.value = qrDefaultStyle.corners;
+    elements.qrLight.value = qrDefaultStyle.light;
+    state.qr.cornersLinked = true;
+    state.qr.logo = null;
+    renderQrStyle();
+    runQr();
+    elements.qrLogoChoose.focus();
+}
+
+async function rasterizeLogo(file) {
+    const url = URL.createObjectURL(file);
+    try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const w = img.naturalWidth || 512;
+        const h = img.naturalHeight || 512;
+        const scale = Math.min(1, 512 / Math.max(w, h));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        return new Uint8Array(await blob.arrayBuffer());
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+}
+
+async function setQrLogo(file) {
+    try {
+        state.qr.logo = { name: file.name, bytes: await rasterizeLogo(file) };
+    } catch {
+        elements.qrError.textContent = `Couldn't read ${file.name} as an image. Choose a PNG, JPG, WebP or SVG.`;
+        elements.qrError.hidden = false;
+        return;
+    }
+    elements.qrEccLevel.value = 'H';
+    renderQrStyle();
+    runQr();
+}
+
+function renderQrVerdict(result) {
+    const verdict = elements.qrVerdict;
+    verdict.hidden = !qrStyled();
+    if (verdict.hidden) return;
+    let tone = 'ok';
+    let text = 'Reads back as the encoded text';
+    if (!result.readsBack) {
+        tone = 'bad';
+        if (state.qr.logo && elements.qrEccLevel.value !== 'H') {
+            text = "Doesn't read back. Set error correction to H, or make the logo smaller.";
+        } else if (state.qr.logo) {
+            text = "Doesn't read back. Make the logo smaller, or the colours further apart.";
+        } else {
+            text = "Doesn't read back. Pick colours further apart.";
+        }
+    } else if (result.contrast < 3) {
+        tone = 'warn';
+        text = `Reads back here, but the colours are close (${result.contrast.toFixed(1)}:1), so phone cameras may miss it`;
+    } else if (result.lightOnDark) {
+        tone = 'warn';
+        text = 'Reads back here, but some scanner apps skip light-on-dark codes';
+    }
+    verdict.dataset.tone = tone;
+    const icon = tone === 'ok' ? 'i-check' : 'i-alert';
+    verdict.innerHTML = `<svg class="i" aria-hidden="true"><use href="#${icon}" /></svg><span>${escapeHTML(text)}</span>`;
 }
 
 function runQr() {
@@ -4829,7 +4963,9 @@ function runQr() {
     elements.qrError.hidden = true;
     elements.qrDownload.disabled = true;
     elements.qrPayload.hidden = true;
+    elements.qrVerdict.hidden = true;
     elements.qrMeta.textContent = '';
+    renderQrStyle();
     const missing = qrMissing();
     if (missing) {
         elements.qrPreview.innerHTML = `<div class="empty"><strong>${escapeHTML(missing)}</strong><span>The code appears as you type</span></div>`;
@@ -4842,6 +4978,7 @@ function runQr() {
         state.qr.result = result;
         elements.qrPreview.innerHTML = `<img src="${escapeAttr(result.dataUrl)}" alt="QR code" width="${result.width}" height="${result.height}" />`;
         elements.qrMeta.textContent = `${result.format.toUpperCase()} · ${result.width} × ${result.height} · level ${elements.qrEccLevel.value}`;
+        renderQrVerdict(result);
         elements.qrPayload.innerHTML = renderKvRow('Encodes', result.payload);
         elements.qrPayload.hidden = false;
         elements.qrDownload.disabled = false;
@@ -4878,25 +5015,32 @@ function addQrParseFiles(files) {
 
 async function runQrParse() {
     if (state.currentTool !== 'generator-qr-parse' || !state.wasmReady) return;
-    if (!state.qrParse.files.length) return;
-    try {
-        const files = state.qrParse.files;
-        const results = await parse_qr_codes_batch(
-            files.map(({ fileName, bytes }) => ({ fileName, bytes }))
-        );
-        state.qrParse.results = (Array.isArray(results) ? results : []).map((result, idx) =>
-            files[idx]?.decodeError
-                ? { fileName: files[idx].fileName, results: [], error: files[idx].decodeError }
-                : result
-        );
-    } catch (err) {
-        state.qrParse.results = state.qrParse.files.map((file) => ({
-            fileName: file.fileName,
-            results: [],
-            error: String(err?.message || err),
-        }));
+    const files = state.qrParse.files;
+    if (!files.length) return;
+    const run = ++state.qrParse.run;
+    const slow = files.some((file) => file.bytes.length > 1_000_000);
+    state.qrParse.results = files.map(({ fileName }) => ({ fileName, reading: true }));
+    elements.qrParseResults.setAttribute('aria-busy', 'true');
+    if (slow) renderQrParseResults();
+    for (const [idx, file] of files.entries()) {
+        if (slow) await nextPaint();
+        if (run !== state.qrParse.run) return;
+        state.qrParse.results[idx] = readQrFile(file);
+        if (slow) renderQrParseResults();
     }
+    elements.qrParseResults.removeAttribute('aria-busy');
     renderQrParseResults();
+}
+
+function readQrFile({ fileName, bytes, decodeError }) {
+    if (decodeError) return { fileName, results: [], error: decodeError };
+    if (!bytes.length) return { fileName, results: [], error: 'image is empty' };
+    try {
+        const results = parse_qr_codes(bytes);
+        return { fileName, results: Array.isArray(results) ? results : [] };
+    } catch (err) {
+        return { fileName, results: [], error: String(err?.message || err) };
+    }
 }
 
 // One group per image: its codes as rows, or why there are none.
@@ -4905,6 +5049,9 @@ function renderQrParseResults() {
     elements.qrParseDrop.classList.toggle('compact', results.length > 0);
     elements.qrParseResults.innerHTML = results
         .map((entry) => {
+            if (entry.reading) {
+                return `<h2 class="group-title">${escapeHTML(entry.fileName)} <span class="meta">Reading…</span></h2>`;
+            }
             const codes = Array.isArray(entry.results) ? entry.results : [];
             const found = entry.error ? '' : formatCount(codes.length, 'QR code');
             const head = `<h2 class="group-title">${escapeHTML(entry.fileName)} <span class="meta">${codes.length || entry.error ? found : 'no QR code found'}</span></h2>`;
@@ -4942,6 +5089,9 @@ function normalizeQrResult(result) {
         dataUrl: source.dataUrl || source.data_url || '',
         dataBase64: source.dataBase64 || source.data_base64 || '',
         downloadName: source.downloadName || source.download_name || `qr-code.${format || 'png'}`,
+        readsBack: String(source.readsBack) === 'true',
+        contrast: Number(source.contrast) || 0,
+        lightOnDark: String(source.lightOnDark) === 'true',
     };
 }
 

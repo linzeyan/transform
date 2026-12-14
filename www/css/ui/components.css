@@ -996,6 +996,33 @@ kbd {
     border-top: 1px solid var(--ui-border);
 }
 
+.qr-verdict {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    padding: 8px var(--ui-pad);
+    border-top: 1px solid var(--ui-border);
+    font-size: var(--ui-size-sm);
+    text-wrap: pretty;
+}
+
+.qr-verdict .i {
+    margin-top: 2px;
+}
+
+.qr-verdict[data-tone='ok'] .i {
+    color: var(--ui-success);
+}
+
+.qr-verdict[data-tone='warn'] .i {
+    color: var(--ui-warning);
+}
+
+.qr-verdict[data-tone='bad'] .i {
+    color: var(--ui-danger);
+}
+
 /* ---- Pane extras ---- */
 
 /* Read-only detail under an editor (a JWT's header and signature). */
