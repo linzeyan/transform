@@ -619,6 +619,36 @@ const toolGroups = [
     },
 ];
 
+const toolIcons = {
+    format: 'json',
+    'converter-image': 'file-media',
+    'converter-html-md': 'markdown',
+    'converter-number-bases': 'symbol-numeric',
+    'converter-units': 'symbol-ruler',
+    'converter-timestamp': 'calendar',
+    'converter-ipv4': 'globe',
+    'converter-diff': 'diff',
+    'coder-encode': 'file-binary',
+    'coder-decode': 'file-binary',
+    'coder-hash': 'key',
+    'coder-url': 'link',
+    'coder-jwt': 'shield',
+    'coder-kdf': 'lock',
+    'security-crypto': 'lock',
+    'security-ssl': 'workspace-trusted',
+    'generator-uuid': 'symbol-constant',
+    'generator-useragent': 'browser',
+    'generator-random': 'symbol-string',
+    'generator-ascii': 'text-size',
+    'generator-qr': 'symbol-namespace',
+    'generator-qr-parse': 'device-camera',
+    'generator-totp': 'watch',
+    'generator-cron': 'clockface',
+    'generator-sql': 'database',
+    'generator-ssh': 'remote',
+    'fingerprint-browser': 'eye',
+};
+
 const workspaceByTool = {
     format: 'converterWorkspace',
     'converter-image': 'imageWorkspace',
@@ -1479,7 +1509,13 @@ function renderSidebar() {
                 link.className = 'nav-item';
                 link.href = hashForTool(tool.id);
                 link.dataset.toolId = tool.id;
-                link.textContent = tool.label;
+                const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                icon.classList.add('ci');
+                icon.setAttribute('aria-hidden', 'true');
+                const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+                use.setAttribute('href', `#ci-${toolIcons[tool.id]}`);
+                icon.append(use);
+                link.append(icon, tool.label);
                 return link;
             });
             return [title, ...links];

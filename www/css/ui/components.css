@@ -324,6 +324,13 @@ body.ui {
     stroke-linejoin: round;
 }
 
+.ci {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    fill: currentcolor;
+}
+
 kbd {
     display: inline-block;
     min-width: 18px;
@@ -609,6 +616,9 @@ kbd {
 
 /* label | value | copy. The whole row is the hit target for copying. */
 .kv {
+    display: grid;
+    grid-template-columns: 136px minmax(0, max-content) auto 1fr;
+    column-gap: 12px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -616,7 +626,8 @@ kbd {
 
 .kv > li {
     display: grid;
-    grid-template-columns: 128px 1fr auto;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
 
     /* The label sits on the value's first line, however many lines the value wraps to. */
     align-items: baseline;
@@ -647,8 +658,8 @@ kbd {
 }
 
 /* Rows that are only values (generated strings): the value takes the label's room. */
-.kv.bare > li {
-    grid-template-columns: 1fr auto;
+.kv.bare {
+    grid-template-columns: minmax(0, max-content) auto 1fr;
 }
 
 .kv .v.error {
@@ -679,8 +690,11 @@ kbd {
 }
 
 /* A row whose label is the pattern it was written with. */
+.kv.custom {
+    grid-template-columns: 168px minmax(0, max-content) auto 1fr;
+}
+
 .kv.custom > li {
-    grid-template-columns: 168px 1fr auto;
     padding-left: 0;
 }
 
