@@ -1,6 +1,8 @@
 use image::imageops::{self, FilterType};
-use image::{GrayImage, Luma};
+use image::{GenericImage, GrayImage, Luma};
 use rqrr::{MetaData, PreparedImage};
+
+use crate::qr_sheet::Sheet;
 
 const MAX_REGIONS: usize = 8;
 const SCAN_LONG_SIDE: u32 = 1024;
@@ -66,7 +68,7 @@ impl Rect {
 pub(crate) fn read_codes(image: &GrayImage) -> ReadOutcome {
     let mut outcome = ReadOutcome::default();
     let mut unread = Vec::new();
-    for (rect, decoded) in decode_grids(PreparedImage::prepare(image.clone())) {
+    for (rect, decoded) in decode_grids(Sheet::prepare(image)) {
         match decoded {
             Some((meta, payload)) => outcome.codes.push(ReadCode {
                 payload,
@@ -117,7 +119,9 @@ impl ReadOutcome {
     }
 }
 
-fn decode_grids(mut prepared: PreparedImage<GrayImage>) -> Vec<(Rect, Option<(MetaData, String)>)> {
+fn decode_grids<S: GenericImage<Pixel = Luma<u8>> + Clone>(
+    mut prepared: PreparedImage<S>,
+) -> Vec<(Rect, Option<(MetaData, String)>)> {
     prepared
         .detect_grids()
         .into_iter()

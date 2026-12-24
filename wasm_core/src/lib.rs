@@ -1,4 +1,5 @@
 // Core Wasm entry: binds Rust helpers (converters, encoders, generators) into JS via wasm_bindgen.
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::convert::TryInto;
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -8,7 +9,7 @@ use std::sync::OnceLock;
 use adler::Adler32;
 use aes_gcm::{
     Aes256Gcm, Nonce as AesNonce,
-    aead::{Aead as AesAead, KeyInit as AesKeyInit},
+    aead::{AeadInPlace, KeyInit as AesKeyInit},
 };
 use argon2::{Algorithm as ArgonAlgorithm, Argon2, Version as ArgonVersion};
 use ascii85::{decode as ascii85_decode, encode as ascii85_encode};
@@ -19,11 +20,11 @@ use chacha20poly1305::{
     ChaCha20Poly1305, Nonce as ChaChaNonce, XChaCha20Poly1305, XNonce as XChaChaNonce,
 };
 use console_error_panic_hook::set_once as set_panic_hook;
-use crc::{CRC_32_ISCSI, CRC_64_ECMA_182, CRC_64_GO_ISO, Crc};
+use crc::{CRC_32_ISCSI, CRC_64_ECMA_182, CRC_64_GO_ISO, Crc, Table};
 use data_encoding::{BASE32, BASE32_NOPAD, BASE32HEX, BASE32HEX_NOPAD};
 use hmac::digest::KeyInit;
 use hmac::{Hmac, Mac};
-use js_sys::Date;
+use js_sys::{Date, Uint8Array};
 use md5::Md5;
 use num_bigint::BigInt;
 use password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
@@ -48,6 +49,7 @@ mod diff;
 mod images;
 mod qr_draw;
 mod qr_read;
+mod qr_sheet;
 mod timestamp;
 
 pub use crate::ascii::{generate_ascii_art, list_ascii_fonts};
@@ -911,36 +913,118 @@ pub fn encode_content(input: &str) -> Result<JsValue, JsValue> {
     serde_wasm_bindgen::to_value(&map).map_err(|err| JsValue::from_str(&err.to_string()))
 }
 
-#[wasm_bindgen]
-/// Encodes arbitrary bytes (text or file contents) into common bases so file uploads can
-/// share the same output grid as text input in the UI.
-pub fn encode_content_bytes(data: &[u8]) -> Result<JsValue, JsValue> {
-    let map = encode_content_map_bytes(data);
-    serde_wasm_bindgen::to_value(&map).map_err(|err| JsValue::from_str(&err.to_string()))
-}
-
 fn encode_content_map(input: &str) -> BTreeMap<String, String> {
     encode_content_map_bytes(input.as_bytes())
 }
 
 // Shared encoding helper so both text and raw file bytes produce identical maps.
 fn encode_content_map_bytes(data: &[u8]) -> BTreeMap<String, String> {
-    let mut map = BTreeMap::new();
-    map.insert("base32_standard".into(), BASE32.encode(data));
-    map.insert(
-        "base32_standard_no_padding".into(),
-        BASE32_NOPAD.encode(data),
-    );
-    map.insert("base32_hex".into(), BASE32HEX.encode(data));
-    map.insert("base32_hex_no_padding".into(), BASE32HEX_NOPAD.encode(data));
-    map.insert("base64_standard".into(), STANDARD.encode(data));
-    map.insert("base64_raw_standard".into(), STANDARD_NO_PAD.encode(data));
-    map.insert("base64_url".into(), URL_SAFE.encode(data));
-    map.insert("base64_raw_url".into(), URL_SAFE_NO_PAD.encode(data));
-    map.insert("base85_ascii85".into(), encode_ascii85(data));
-    map.insert("base91".into(), encode_base91(data));
-    map.insert("hex_upper".into(), hex::encode_upper(data));
-    map
+    ENCODINGS
+        .iter()
+        .map(|kind| {
+            (
+                kind.to_string(),
+                encode_as(kind, data).expect("known encoding"),
+            )
+        })
+        .collect()
+}
+
+const ENCODINGS: [&str; 11] = [
+    "base32_standard",
+    "base32_standard_no_padding",
+    "base32_hex",
+    "base32_hex_no_padding",
+    "base64_standard",
+    "base64_raw_standard",
+    "base64_url",
+    "base64_raw_url",
+    "base85_ascii85",
+    "base91",
+    "hex_upper",
+];
+
+fn encode_as(kind: &str, data: &[u8]) -> Result<String, String> {
+    Ok(match kind {
+        "base32_standard" => BASE32.encode(data),
+        "base32_standard_no_padding" => BASE32_NOPAD.encode(data),
+        "base32_hex" => BASE32HEX.encode(data),
+        "base32_hex_no_padding" => BASE32HEX_NOPAD.encode(data),
+        "base64_standard" => STANDARD.encode(data),
+        "base64_raw_standard" => STANDARD_NO_PAD.encode(data),
+        "base64_url" => URL_SAFE.encode(data),
+        "base64_raw_url" => URL_SAFE_NO_PAD.encode(data),
+        "base85_ascii85" => encode_ascii85(data),
+        "base91" => encode_base91(data),
+        "hex_upper" => hex::encode_upper(data),
+        other => return Err(format!("unsupported encoding {other}")),
+    })
+}
+
+/// How long `encode_as` comes out, without writing it.
+fn encoded_len(kind: &str, data: &[u8]) -> Result<usize, String> {
+    let n = data.len();
+    Ok(match kind {
+        "base32_standard" | "base32_hex" => n.div_ceil(5) * 8,
+        "base32_standard_no_padding" | "base32_hex_no_padding" => (n * 8).div_ceil(5),
+        "base64_standard" | "base64_url" => n.div_ceil(3) * 4,
+        "base64_raw_standard" | "base64_raw_url" => (n * 4).div_ceil(3),
+        "base85_ascii85" => {
+            let (groups, tail) = data.as_chunks::<4>();
+            let zeros = groups.iter().filter(|group| **group == [0; 4]).count();
+            let tail = if tail.is_empty() { 0 } else { tail.len() + 1 };
+            "<~~>".len() + (groups.len() - zeros) * 5 + zeros + tail
+        }
+        "base91" => {
+            let mut chars = 0;
+            base91_pairs(data, |_, len| chars += len);
+            chars
+        }
+        "hex_upper" => n * 2,
+        other => return Err(format!("unsupported encoding {other}")),
+    })
+}
+
+#[derive(Serialize)]
+struct EncodingPreview {
+    text: String,
+    length: usize,
+}
+
+/// Every encoding of `data`: whole when it is short, or its first `limit` characters, and
+/// its full length either way. All eleven of a large file together are many times its size.
+fn encode_previews(data: &[u8], limit: usize) -> BTreeMap<&'static str, EncodingPreview> {
+    // Whole groups of every alphabet, and at least a character a byte.
+    let head = limit.next_multiple_of(60);
+    ENCODINGS
+        .iter()
+        .map(|kind| {
+            let whole = data.len() <= head;
+            let mut text =
+                encode_as(kind, if whole { data } else { &data[..head] }).expect("known encoding");
+            let length = if whole {
+                text.len()
+            } else {
+                text.truncate(limit);
+                encoded_len(kind, data).expect("known encoding")
+            };
+            (*kind, EncodingPreview { text, length })
+        })
+        .collect()
+}
+
+#[wasm_bindgen]
+/// Every encoding of a text or a file as `{ text, length }`: what the page shows of it.
+pub fn encode_content_preview(data: &[u8], limit: usize) -> Result<JsValue, JsValue> {
+    encode_previews(data, limit)
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
+#[wasm_bindgen]
+/// One encoding, whole.
+pub fn encode_content_as(kind: &str, data: &[u8]) -> Result<String, JsValue> {
+    encode_as(kind, data).map_err(|err| JsValue::from_str(&err))
 }
 
 #[wasm_bindgen]
@@ -2391,6 +2475,9 @@ struct CipherOutput {
     ciphertext_b64: String,
 }
 
+/// All three ciphers end with a 16-byte tag.
+const TAG_LEN: usize = 16;
+
 /// Supported AEAD choices kept in a simple enum so we can branch to the right cipher backend.
 enum CipherAlgorithm {
     Aes256Gcm,
@@ -2493,29 +2580,9 @@ fn encrypt_bytes_internal(
     let suite = parse_cipher_suite(algorithm)?;
     let key = decode_or_generate(key_b64, suite.key_len, "key")?;
     let nonce = decode_or_generate(nonce_b64, suite.nonce_len, "nonce")?;
-    let ciphertext = match suite.algorithm {
-        CipherAlgorithm::Aes256Gcm => {
-            let cipher =
-                Aes256Gcm::new_from_slice(&key).map_err(|err| format!("invalid AES key: {err}"))?;
-            cipher
-                .encrypt(AesNonce::from_slice(&nonce), plaintext)
-                .map_err(|err| format!("encryption failed: {err}"))?
-        }
-        CipherAlgorithm::ChaCha20Poly1305 => {
-            let cipher = ChaCha20Poly1305::new_from_slice(&key)
-                .map_err(|err| format!("invalid ChaCha20 key: {err}"))?;
-            cipher
-                .encrypt(ChaChaNonce::from_slice(&nonce), plaintext)
-                .map_err(|err| format!("encryption failed: {err}"))?
-        }
-        CipherAlgorithm::XChaCha20Poly1305 => {
-            let cipher = XChaCha20Poly1305::new_from_slice(&key)
-                .map_err(|err| format!("invalid XChaCha20 key: {err}"))?;
-            cipher
-                .encrypt(XChaChaNonce::from_slice(&nonce), plaintext)
-                .map_err(|err| format!("encryption failed: {err}"))?
-        }
-    };
+    let mut ciphertext = plaintext.to_vec();
+    let tag = encrypt_in_place(&suite, &key, &nonce, &mut ciphertext)?;
+    ciphertext.extend_from_slice(&tag);
 
     Ok(CipherOutput {
         algorithm: suite.label.into(),
@@ -2523,6 +2590,96 @@ fn encrypt_bytes_internal(
         nonce_b64: STANDARD.encode(&nonce),
         ciphertext_b64: STANDARD.encode(ciphertext),
     })
+}
+
+fn encrypt_in_place(
+    suite: &CipherSuite,
+    key: &[u8],
+    nonce: &[u8],
+    data: &mut [u8],
+) -> Result<[u8; TAG_LEN], String> {
+    let invalid = |err| format!("invalid {} key: {err}", suite.label);
+    let tag = match suite.algorithm {
+        CipherAlgorithm::Aes256Gcm => Aes256Gcm::new_from_slice(key)
+            .map_err(invalid)?
+            .encrypt_in_place_detached(AesNonce::from_slice(nonce), b"", data),
+        CipherAlgorithm::ChaCha20Poly1305 => ChaCha20Poly1305::new_from_slice(key)
+            .map_err(invalid)?
+            .encrypt_in_place_detached(ChaChaNonce::from_slice(nonce), b"", data),
+        CipherAlgorithm::XChaCha20Poly1305 => XChaCha20Poly1305::new_from_slice(key)
+            .map_err(invalid)?
+            .encrypt_in_place_detached(XChaChaNonce::from_slice(nonce), b"", data),
+    }
+    .map_err(|err| format!("encryption failed: {err}"))?;
+    Ok(tag.into())
+}
+
+fn decrypt_in_place(
+    suite: &CipherSuite,
+    key: &[u8],
+    nonce: &[u8],
+    data: &mut [u8],
+    tag: &[u8],
+) -> Result<(), String> {
+    let invalid = |err| format!("invalid {} key: {err}", suite.label);
+    let tag = tag.into();
+    match suite.algorithm {
+        CipherAlgorithm::Aes256Gcm => Aes256Gcm::new_from_slice(key)
+            .map_err(invalid)?
+            .decrypt_in_place_detached(AesNonce::from_slice(nonce), b"", data, tag),
+        CipherAlgorithm::ChaCha20Poly1305 => ChaCha20Poly1305::new_from_slice(key)
+            .map_err(invalid)?
+            .decrypt_in_place_detached(ChaChaNonce::from_slice(nonce), b"", data, tag),
+        CipherAlgorithm::XChaCha20Poly1305 => XChaCha20Poly1305::new_from_slice(key)
+            .map_err(invalid)?
+            .decrypt_in_place_detached(XChaChaNonce::from_slice(nonce), b"", data, tag),
+    }
+    .map_err(|err| format!("decryption failed: {err}"))
+}
+
+#[wasm_bindgen]
+/// Encrypts a file: the nonce, drawn fresh, then the ciphertext with its tag.
+pub fn encrypt_file(algorithm: &str, data: &[u8], key_b64: &str) -> Result<Uint8Array, JsValue> {
+    encrypt_file_internal(algorithm, data, key_b64)
+        .map(|out| Uint8Array::from(out.as_slice()))
+        .map_err(|err| JsValue::from_str(&err))
+}
+
+fn encrypt_file_internal(algorithm: &str, data: &[u8], key_b64: &str) -> Result<Vec<u8>, String> {
+    let suite = parse_cipher_suite(algorithm)?;
+    let key = decode_required(key_b64, suite.key_len, "key")?;
+    let mut out = Vec::with_capacity(suite.nonce_len + data.len() + TAG_LEN);
+    out.extend(random_bytes(suite.nonce_len));
+    out.extend_from_slice(data);
+    let (nonce, body) = out.split_at_mut(suite.nonce_len);
+    let tag = encrypt_in_place(&suite, &key, nonce, body)?;
+    out.extend_from_slice(&tag);
+    Ok(out)
+}
+
+#[wasm_bindgen]
+/// Reads back what `encrypt_file` wrote.
+pub fn decrypt_file(algorithm: &str, data: &[u8], key_b64: &str) -> Result<Uint8Array, JsValue> {
+    let mut data = data.to_vec();
+    decrypt_file_internal(algorithm, &mut data, key_b64)
+        .map(|plain| Uint8Array::from(&*plain))
+        .map_err(|err| JsValue::from_str(&err))
+}
+
+fn decrypt_file_internal<'a>(
+    algorithm: &str,
+    data: &'a mut [u8],
+    key_b64: &str,
+) -> Result<&'a mut [u8], String> {
+    let suite = parse_cipher_suite(algorithm)?;
+    let key = decode_required(key_b64, suite.key_len, "key")?;
+    if data.len() < suite.nonce_len + TAG_LEN {
+        return Err("Too short to be a file this page encrypted".into());
+    }
+    let (nonce, rest) = data.split_at_mut(suite.nonce_len);
+    let (body, tag) = rest.split_at_mut(rest.len() - TAG_LEN);
+    decrypt_in_place(&suite, &key, nonce, body, tag)?;
+    Ok(body)
 }
 
 #[wasm_bindgen]
@@ -2548,30 +2705,14 @@ fn decrypt_bytes_internal(
     let suite = parse_cipher_suite(algorithm)?;
     let key = decode_required(key_b64, suite.key_len, "key")?;
     let nonce = decode_required(nonce_b64, suite.nonce_len, "nonce")?;
-    let ciphertext = decode_b64(ciphertext_b64)?;
-    let plaintext = match suite.algorithm {
-        CipherAlgorithm::Aes256Gcm => {
-            let cipher =
-                Aes256Gcm::new_from_slice(&key).map_err(|err| format!("invalid AES key: {err}"))?;
-            cipher
-                .decrypt(AesNonce::from_slice(&nonce), ciphertext.as_ref())
-                .map_err(|err| format!("decryption failed: {err}"))?
-        }
-        CipherAlgorithm::ChaCha20Poly1305 => {
-            let cipher = ChaCha20Poly1305::new_from_slice(&key)
-                .map_err(|err| format!("invalid ChaCha20 key: {err}"))?;
-            cipher
-                .decrypt(ChaChaNonce::from_slice(&nonce), ciphertext.as_ref())
-                .map_err(|err| format!("decryption failed: {err}"))?
-        }
-        CipherAlgorithm::XChaCha20Poly1305 => {
-            let cipher = XChaCha20Poly1305::new_from_slice(&key)
-                .map_err(|err| format!("invalid XChaCha20 key: {err}"))?;
-            cipher
-                .decrypt(XChaChaNonce::from_slice(&nonce), ciphertext.as_ref())
-                .map_err(|err| format!("decryption failed: {err}"))?
-        }
-    };
+    let mut plaintext = decode_b64(ciphertext_b64)?;
+    let tag = plaintext.split_off(
+        plaintext
+            .len()
+            .checked_sub(TAG_LEN)
+            .ok_or("decryption failed: aead::Error")?,
+    );
+    decrypt_in_place(&suite, &key, &nonce, &mut plaintext, &tag)?;
     Ok(plaintext)
 }
 
@@ -2679,8 +2820,8 @@ pub struct TabularConversionResult {
 #[wasm_bindgen]
 impl TabularConversionResult {
     #[wasm_bindgen(getter)]
-    pub fn bytes(&self) -> Vec<u8> {
-        self.bytes.clone()
+    pub fn bytes(&self) -> Uint8Array {
+        Uint8Array::from(self.bytes.as_slice())
     }
 
     #[wasm_bindgen(getter, js_name = "mime_type")]
@@ -2737,39 +2878,63 @@ pub fn convert_image_format(
 }
 
 #[wasm_bindgen]
-/// Batch image conversion so the frontend can queue multiple uploads and reuse the same options.
-pub fn convert_image_format_batch(files: JsValue) -> Result<JsValue, JsValue> {
-    let inputs: Vec<images::ImageBatchInput> = serde_wasm_bindgen::from_value(files)
-        .map_err(|err| JsValue::from_str(&format!("invalid batch payload: {err}")))?;
-    images::convert_image_batch(inputs)
-        .and_then(|res| serde_wasm_bindgen::to_value(&res).map_err(|err| err.to_string()))
-        .map_err(|err| JsValue::from_str(&err))
+/// One converted image, its bytes as they go into the file.
+pub struct ConvertedImage {
+    image: images::EncodedImage,
+    download_name: String,
 }
 
 #[wasm_bindgen]
-/// Applies a text watermark to an image and returns the encoded result as a data URL.
-pub fn apply_image_watermark(
+impl ConvertedImage {
+    #[wasm_bindgen(getter)]
+    pub fn bytes(&self) -> Uint8Array {
+        Uint8Array::from(self.image.bytes.as_slice())
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn format(&self) -> String {
+        self.image.format.into()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn mime(&self) -> String {
+        self.image.mime.into()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn width(&self) -> u32 {
+        self.image.width
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn height(&self) -> u32 {
+        self.image.height
+    }
+
+    #[wasm_bindgen(getter, js_name = "downloadName")]
+    pub fn download_name(&self) -> String {
+        self.download_name.clone()
+    }
+}
+
+#[wasm_bindgen]
+/// Converts one image file, stamping the watermark first when one is given.
+pub fn convert_image_file(
     from: &str,
     to: &str,
     bytes: &[u8],
-    watermark: JsValue,
+    file_name: &str,
     options: JsValue,
-) -> Result<JsValue, JsValue> {
-    let opts: images::ImageOptions = serde_wasm_bindgen::from_value(options).unwrap_or_default();
-    let wm: images::WatermarkOptions = serde_wasm_bindgen::from_value(watermark)
+    watermark: JsValue,
+) -> Result<ConvertedImage, JsValue> {
+    let options: images::ImageOptions = serde_wasm_bindgen::from_value(options).unwrap_or_default();
+    let watermark: Option<images::WatermarkOptions> = serde_wasm_bindgen::from_value(watermark)
         .map_err(|err| JsValue::from_str(&format!("invalid watermark payload: {err}")))?;
-    images::apply_image_watermark_bytes(from, to, bytes, opts, wm)
-        .and_then(|res| serde_wasm_bindgen::to_value(&res).map_err(|err| err.to_string()))
-        .map_err(|err| JsValue::from_str(&err))
-}
-
-#[wasm_bindgen]
-/// Batch watermarking helper so the UI can keep the progress bar in sync.
-pub fn apply_image_watermark_batch(files: JsValue) -> Result<JsValue, JsValue> {
-    let inputs: Vec<images::WatermarkBatchInput> = serde_wasm_bindgen::from_value(files)
-        .map_err(|err| JsValue::from_str(&format!("invalid watermark batch payload: {err}")))?;
-    images::apply_image_watermark_batch(inputs)
-        .and_then(|res| serde_wasm_bindgen::to_value(&res).map_err(|err| err.to_string()))
+    images::convert_image(from, to, bytes, options, watermark)
+        .map(|image| ConvertedImage {
+            download_name: images::derive_download_name(file_name, image.format),
+            image,
+        })
         .map_err(|err| JsValue::from_str(&err))
 }
 
@@ -2785,6 +2950,10 @@ pub fn markdown_to_html_text(input: &str) -> Result<String, JsValue> {
 pub fn html_to_markdown_text(input: &str) -> Result<String, JsValue> {
     convert::markdown::html_to_markdown(input).map_err(|err| JsValue::from_str(&err))
 }
+
+static CRC32_CASTAGNOLI: Crc<u32, Table<16>> = Crc::<u32, Table<16>>::new(&CRC_32_ISCSI);
+static CRC64_ISO: Crc<u64, Table<16>> = Crc::<u64, Table<16>>::new(&CRC_64_GO_ISO);
+static CRC64_ECMA: Crc<u64, Table<16>> = Crc::<u64, Table<16>>::new(&CRC_64_ECMA_182);
 
 fn hash_content_map(data: &[u8]) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
@@ -2803,32 +2972,30 @@ fn hash_content_map(data: &[u8]) -> BTreeMap<String, String> {
 
     let crc32_value = crc32fast::hash(data);
     map.insert("crc32_ieee".into(), format!("{:08x}", crc32_value));
-    let crc32_castagnoli = Crc::<u32>::new(&CRC_32_ISCSI);
     map.insert(
         "crc32_castagnoli".into(),
-        format!("{:08x}", crc32_castagnoli.checksum(data)),
+        format!("{:08x}", CRC32_CASTAGNOLI.checksum(data)),
     );
-    let crc64_iso = Crc::<u64>::new(&CRC_64_GO_ISO);
     map.insert(
         "crc64_iso".into(),
-        format!("{:016x}", crc64_iso.checksum(data)),
+        format!("{:016x}", CRC64_ISO.checksum(data)),
     );
-    let crc64_ecma = Crc::<u64>::new(&CRC_64_ECMA_182);
     map.insert(
         "crc64_ecma".into(),
-        format!("{:016x}", crc64_ecma.checksum(data)),
+        format!("{:016x}", CRC64_ECMA.checksum(data)),
     );
 
     let mut adler = Adler32::new();
     adler.write_slice(data);
     map.insert("adler32".into(), format!("{:08x}", adler.checksum()));
 
-    map.insert("fnv32".into(), format!("{:08x}", fnv1_32(data)));
-    map.insert("fnv32a".into(), format!("{:08x}", fnv1a_32(data)));
-    map.insert("fnv64".into(), format!("{:016x}", fnv1_64(data)));
-    map.insert("fnv64a".into(), format!("{:016x}", fnv1a_64(data)));
-    map.insert("fnv128".into(), format!("{:032x}", fnv1_128(data)));
-    map.insert("fnv128a".into(), format!("{:032x}", fnv1a_128(data)));
+    let fnv = fnv(data);
+    map.insert("fnv32".into(), format!("{:08x}", fnv.fnv32));
+    map.insert("fnv32a".into(), format!("{:08x}", fnv.fnv32a));
+    map.insert("fnv64".into(), format!("{:016x}", fnv.fnv64));
+    map.insert("fnv64a".into(), format!("{:016x}", fnv.fnv64a));
+    map.insert("fnv128".into(), format!("{:032x}", fnv.fnv128));
+    map.insert("fnv128a".into(), format!("{:032x}", fnv.fnv128a));
 
     map
 }
@@ -3628,33 +3795,33 @@ fn sign_jwt(signing_input: &str, secret: &str, algorithm: &str) -> Result<String
 }
 
 fn encode_base91(data: &[u8]) -> String {
+    let mut out = Vec::with_capacity(data.len() + data.len() / 4 + 2);
+    base91_pairs(data, |value, len| {
+        out.push(BASE91_ALPHABET[(value % 91) as usize]);
+        if len == 2 {
+            out.push(BASE91_ALPHABET[(value / 91) as usize]);
+        }
+    });
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// The 13- or 14-bit values base91 cuts the data into, and how many characters each takes.
+fn base91_pairs(data: &[u8], mut each: impl FnMut(u32, usize)) {
     let mut value = 0u32;
     let mut bits = 0u32;
-    let mut out = Vec::new();
     for &byte in data {
         value |= (byte as u32) << bits;
         bits += 8;
-        while bits > 13 {
-            let mut encoded = value & 8191;
-            if encoded > 88 {
-                value >>= 13;
-                bits -= 13;
-            } else {
-                encoded = value & 16383;
-                value >>= 14;
-                bits -= 14;
-            }
-            out.push(BASE91_ALPHABET[(encoded % 91) as usize]);
-            out.push(BASE91_ALPHABET[(encoded / 91) as usize]);
+        if bits > 13 {
+            let taken = if value & 8191 > 88 { 13 } else { 14 };
+            each(value & ((1 << taken) - 1), 2);
+            value >>= taken;
+            bits -= taken;
         }
     }
     if bits > 0 {
-        out.push(BASE91_ALPHABET[(value % 91) as usize]);
-        if bits > 7 || value > 90 {
-            out.push(BASE91_ALPHABET[(value / 91) as usize]);
-        }
+        each(value, if bits > 7 || value > 90 { 2 } else { 1 });
     }
-    String::from_utf8(out).unwrap_or_default()
 }
 
 fn decode_base91(input: &str) -> Result<Vec<u8>, String> {
@@ -3703,60 +3870,50 @@ fn base91_lookup() -> &'static [i16; 256] {
     })
 }
 
-fn fnv1_32(data: &[u8]) -> u32 {
-    let mut hash: u32 = 0x811C9DC5;
-    for &byte in data {
-        hash = hash.wrapping_mul(0x0100_0193);
-        hash ^= u32::from(byte);
-    }
-    hash
+struct Fnv {
+    fnv32: u32,
+    fnv32a: u32,
+    fnv64: u64,
+    fnv64a: u64,
+    fnv128: u128,
+    fnv128a: u128,
 }
 
-fn fnv1a_32(data: &[u8]) -> u32 {
-    let mut hash: u32 = 0x811C9DC5;
+fn fnv(data: &[u8]) -> Fnv {
+    const PRIME_32: u32 = 0x0100_0193;
+    const PRIME_64: u64 = 0x0100_0000_01b3;
+    let (mut a, mut b) = (0x811C9DC5u32, 0x811C9DC5u32);
+    let (mut c, mut d) = (0xcbf29ce484222325u64, 0xcbf29ce484222325u64);
+    let mut e: u128 = 0x6c62272e07bb014262b821756295c58d;
+    let mut f = e;
     for &byte in data {
-        hash ^= u32::from(byte);
-        hash = hash.wrapping_mul(0x0100_0193);
+        a = a.wrapping_mul(PRIME_32) ^ u32::from(byte);
+        b = (b ^ u32::from(byte)).wrapping_mul(PRIME_32);
+        c = c.wrapping_mul(PRIME_64) ^ u64::from(byte);
+        d = (d ^ u64::from(byte)).wrapping_mul(PRIME_64);
+        e = times_fnv_prime_128(e) ^ u128::from(byte);
+        f = times_fnv_prime_128(f ^ u128::from(byte));
     }
-    hash
+    Fnv {
+        fnv32: a,
+        fnv32a: b,
+        fnv64: c,
+        fnv64a: d,
+        fnv128: e,
+        fnv128a: f,
+    }
 }
 
-fn fnv1_64(data: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for &byte in data {
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-        hash ^= u64::from(byte);
-    }
-    hash
-}
-
-fn fnv1a_64(data: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for &byte in data {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash
-}
-
-fn fnv1_128(data: &[u8]) -> u128 {
-    let mut hash: u128 = 0x6c62272e07bb014262b821756295c58d;
-    let prime: u128 = 0x0000000001000000000000000000013b;
-    for &byte in data {
-        hash = hash.wrapping_mul(prime);
-        hash ^= u128::from(byte);
-    }
-    hash
-}
-
-fn fnv1a_128(data: &[u8]) -> u128 {
-    let mut hash: u128 = 0x6c62272e07bb014262b821756295c58d;
-    let prime: u128 = 0x0000000001000000000000000000013b;
-    for &byte in data {
-        hash ^= u128::from(byte);
-        hash = hash.wrapping_mul(prime);
-    }
-    hash
+fn times_fnv_prime_128(hash: u128) -> u128 {
+    const LOW: u64 = 0x13b;
+    let (high, low) = ((hash >> 64) as u64, hash as u64);
+    let first = (low & 0xffff_ffff) * LOW;
+    let second = (low >> 32) * LOW + (first >> 32);
+    let high = high
+        .wrapping_mul(LOW)
+        .wrapping_add(second >> 32)
+        .wrapping_add(low << 24);
+    (u128::from(high) << 64) | u128::from((second << 32) | (first & 0xffff_ffff))
 }
 
 fn append_required_chars(
@@ -3803,6 +3960,25 @@ fn shuffle_chars(chars: &mut [char]) {
 }
 fn fill_random(buf: &mut [u8]) {
     getrandom::fill(buf).expect("randomness available");
+}
+
+const RANDOM_DRAW: usize = 4096;
+
+thread_local! {
+    static RANDOM_POOL: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+// Every draw from the browser crosses into JS; a page of random strings takes half a million.
+// Bytes leave the pool as they are used, so none serves twice.
+fn random_u64() -> u64 {
+    RANDOM_POOL.with_borrow_mut(|pool| {
+        if pool.len() < 8 {
+            pool.resize(RANDOM_DRAW, 0);
+            fill_random(pool);
+        }
+        let rest = pool.split_off(pool.len() - 8);
+        u64::from_le_bytes(rest.try_into().expect("eight bytes"))
+    })
 }
 
 fn random_bytes(len: usize) -> Vec<u8> {
@@ -3857,9 +4033,7 @@ fn random_index(max: usize) -> usize {
     let bound = max as u64;
     let threshold = u64::MAX - (u64::MAX % bound);
     loop {
-        let mut buf = [0u8; 8];
-        fill_random(&mut buf);
-        let sample = u64::from_le_bytes(buf);
+        let sample = random_u64();
         if sample < threshold {
             return (sample % bound) as usize;
         }

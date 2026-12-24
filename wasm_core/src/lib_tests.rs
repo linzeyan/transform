@@ -69,6 +69,34 @@ fn encode_content_bytes_matches_text_map() {
     assert_eq!(text_map, bytes_map);
 }
 
+// fb20261224b: Encode showed an error and no rows for a 50 MB file in Chrome, because every
+// encoding of it went into the page at once. The page now shows the start and the length of
+// each and writes out only the one that is copied: both have to be what the whole one has.
+#[test]
+fn regression_fb20261224b_encodings_of_a_large_file_are_shown_as_previews() {
+    let mut mixed: Vec<u8> = (0..5000u32).map(|i| (i * 7 + i / 13) as u8).collect();
+    mixed[100..140].fill(0);
+    mixed[3000..3050].fill(0);
+    for len in [0, 1, 4, 599, 600, 601, 602, 603, 604, 605, 1023, 4999, 5000] {
+        let data = &mixed[..len];
+        let whole = encode_content_map_bytes(data);
+        for (kind, preview) in encode_previews(data, 600) {
+            let full = &whole[kind];
+            assert_eq!(preview.length, full.len(), "{kind} of {len} bytes");
+            assert!(full.starts_with(&preview.text), "{kind} of {len} bytes");
+            assert!(
+                preview.text.len() >= full.len().min(600),
+                "{kind} of {len} bytes"
+            );
+        }
+    }
+    let shown: usize = encode_previews(&vec![0xA5; 2_000_000], 600)
+        .values()
+        .map(|preview| preview.text.len())
+        .sum();
+    assert!(shown < 20_000, "{shown} characters go to the page");
+}
+
 #[test]
 fn decode_content_internal_round_trips_base64() {
     let encoded = base64::engine::general_purpose::STANDARD.encode("rust");
@@ -409,6 +437,56 @@ fn parse_qr_codes_names_every_ecc_level_and_the_version() {
     }
 }
 
+// fb20261224a: a 48 MP photo without a code froze the page for 19 s in Chrome and 50 s in
+// Safari. A handful of specks that look like finder patterns, thousands of pixels apart, were
+// tried as the corners of one code, and rqrr searched the whole photo for its alignment mark.
+#[test]
+fn regression_fb20261224a_stray_finder_patterns_are_not_searched_for_a_code() {
+    let finder = |canvas: &mut image::GrayImage, x: u32, y: u32| {
+        for (inset, value) in [(0, 0), (3, 255), (6, 0)] {
+            for dy in inset..21 - inset {
+                for dx in inset..21 - inset {
+                    canvas.put_pixel(x + dx, y + dy, Luma([value]));
+                }
+            }
+        }
+    };
+    let mut canvas = image::GrayImage::from_pixel(3000, 2400, Luma([200]));
+    let alone = [(100, 100), (2800, 100), (100, 2200)];
+    for (x, y) in alone {
+        finder(&mut canvas, x, y);
+    }
+    draw_qr(&mut canvas, "a code", EcLevel::M, (1200, 900), 6, |_, _| {
+        false
+    });
+    let code = (1200 + 4 * 6, 900 + 4 * 6);
+
+    let mut sheet = crate::qr_sheet::Sheet::prepare(&canvas);
+    let ruled_out =
+        |(x, y): (usize, usize)| sheet.get_pixel_at(x, y) != 0u8 && sheet.get_pixel_at(x, y) != 1u8;
+    for (x, y) in alone {
+        assert!(
+            ruled_out((x as usize, y as usize)),
+            "{x},{y} has no partner in reach"
+        );
+    }
+    assert!(!ruled_out(code), "a real corner stays");
+
+    let mut plain = rqrr::PreparedImage::prepare(canvas);
+    let expected: Vec<_> = plain
+        .detect_grids()
+        .iter()
+        .filter_map(|grid| Some((grid.bounds, grid.decode().ok()?.1)))
+        .collect();
+    let read: Vec<_> = sheet
+        .detect_grids()
+        .iter()
+        .map(|grid| (grid.bounds, grid.decode().expect("only the code is left").1))
+        .collect();
+    assert_eq!(read, expected);
+    assert_eq!(read[0].1, "a code");
+}
+
 #[test]
 fn parse_qr_codes_finds_none_in_a_plain_image() {
     // A photo without a code is listed as having none, not as a file that failed.
@@ -501,16 +579,22 @@ fn url_encode_decode_handles_spaces() {
 // the code computed with mistyped primes, so the test agreed with the bug.
 #[test]
 fn fnv_hashes_match_reference() {
-    assert_eq!(fnv1_32(b"fnv"), 0x418f_6079);
-    assert_eq!(fnv1a_32(b"fnv"), 0xb2f5_cb99);
-    assert_eq!(fnv1_64(b"fnv"), 0xd8cb_c818_6ba1_3779);
-    assert_eq!(fnv1a_64(b"fnv"), 0xdcb5_7e18_fedc_1a99);
-    assert_eq!(fnv1_128(b"fnv"), 0xa68b_b298_328b_5822_836d_bc78_c6a7_b2a9);
-    assert_eq!(fnv1a_128(b"fnv"), 0xa68d_5ed3_788b_5822_836d_bc79_768e_89e9);
-    // The FNV-1a 64 check value for "123456789".
-    assert_eq!(fnv1a_64(b"123456789"), 0x06d5_5739_23c6_cdfc);
+    assert_eq!(fnv(b"fnv").fnv32, 0x418f_6079);
+    assert_eq!(fnv(b"fnv").fnv32a, 0xb2f5_cb99);
+    assert_eq!(fnv(b"fnv").fnv64, 0xd8cb_c818_6ba1_3779);
+    assert_eq!(fnv(b"fnv").fnv64a, 0xdcb5_7e18_fedc_1a99);
     assert_eq!(
-        fnv1a_128(b"123456789"),
+        fnv(b"fnv").fnv128,
+        0xa68b_b298_328b_5822_836d_bc78_c6a7_b2a9
+    );
+    assert_eq!(
+        fnv(b"fnv").fnv128a,
+        0xa68d_5ed3_788b_5822_836d_bc79_768e_89e9
+    );
+    // The FNV-1a 64 check value for "123456789".
+    assert_eq!(fnv(b"123456789").fnv64a, 0x06d5_5739_23c6_cdfc);
+    assert_eq!(
+        fnv(b"123456789").fnv128a,
         0xda2d_42a0_8d04_e458_5dd3_2511_7f71_d504
     );
 }
@@ -686,6 +770,37 @@ fn xchacha_nonce_length_is_validated() {
         err.contains("24 bytes"),
         "expected nonce length error, got {err}"
     );
+}
+
+// The file format is the nonce, the ciphertext and the tag: files encrypted by an earlier
+// version, which put the same three together in the page, still open.
+#[test]
+fn encrypted_files_are_nonce_ciphertext_and_tag() {
+    let data: Vec<u8> = (0..1000u32).map(|i| i as u8).collect();
+    let key_b64 = STANDARD.encode([9u8; 32]);
+    for cipher in ["aes-256-gcm", "chacha20-poly1305", "xchacha20-poly1305"] {
+        let nonce_len = parse_cipher_suite(cipher).unwrap().nonce_len;
+        let mut file = encrypt_file_internal(cipher, &data, &key_b64).expect(cipher);
+        assert_eq!(file.len(), nonce_len + data.len() + 16, "{cipher}");
+        let (nonce, body) = file.split_at(nonce_len);
+        let (nonce, body) = (STANDARD.encode(nonce), STANDARD.encode(body));
+        let by_parts = decrypt_bytes_internal(cipher, &body, &key_b64, &nonce).expect(cipher);
+        assert_eq!(by_parts, data, "{cipher}");
+
+        let again = encrypt_file_internal(cipher, &data, &key_b64).expect(cipher);
+        assert_ne!(again[..nonce_len], file[..nonce_len], "{cipher} nonce");
+
+        assert_eq!(
+            decrypt_file_internal(cipher, &mut file.clone(), &key_b64).expect(cipher),
+            data,
+            "{cipher}"
+        );
+        file[nonce_len] ^= 1;
+        let err = decrypt_file_internal(cipher, &mut file, &key_b64).unwrap_err();
+        assert!(err.starts_with("decryption failed"), "{err}");
+    }
+    let err = decrypt_file_internal("aes", &mut [0; 27], &key_b64).unwrap_err();
+    assert!(err.contains("Too short"), "{err}");
 }
 
 #[test]
@@ -2117,10 +2232,10 @@ fn hash_empty_input() {
 #[test]
 fn fnv_hash_empty_returns_offset_basis() {
     // FNV offset basis for empty input
-    assert_eq!(fnv1_32(b""), 0x811c_9dc5);
-    assert_eq!(fnv1a_32(b""), 0x811c_9dc5);
-    assert_eq!(fnv1_64(b""), 0xcbf2_9ce4_8422_2325);
-    assert_eq!(fnv1a_64(b""), 0xcbf2_9ce4_8422_2325);
+    assert_eq!(fnv(b"").fnv32, 0x811c_9dc5);
+    assert_eq!(fnv(b"").fnv32a, 0x811c_9dc5);
+    assert_eq!(fnv(b"").fnv64, 0xcbf2_9ce4_8422_2325);
+    assert_eq!(fnv(b"").fnv64a, 0xcbf2_9ce4_8422_2325);
 }
 
 #[test]
@@ -2344,4 +2459,18 @@ fn styled_svg_keeps_colours_and_embeds_the_logo() {
     assert!(svg.contains(r##"fill="#c0143c""##));
     assert!(svg.contains(r#"href="data:image/png;base64,"#));
     assert!(qr.reads_back);
+}
+
+#[test]
+fn fnv_128_multiplies_by_the_fnv_prime() {
+    const PRIME: u128 = 0x0000000001000000000000000000013b;
+    let mut value: u128 = 0x6c62272e07bb014262b821756295c58d;
+    for _ in 0..10_000 {
+        assert_eq!(times_fnv_prime_128(value), value.wrapping_mul(PRIME));
+        value = value.wrapping_mul(0xda942042e4dd58b5).rotate_left(17) ^ u128::MAX >> 3;
+    }
+    assert_eq!(
+        times_fnv_prime_128(u128::MAX),
+        u128::MAX.wrapping_mul(PRIME)
+    );
 }

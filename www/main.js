@@ -40,16 +40,15 @@ import initWasm, {
     generate_ascii_art,
     convert_number_base,
     convert_units,
-    apply_image_watermark_batch,
-    convert_image_format_batch,
+    convert_image_file,
     convert_tabular_format,
     ipv4_info,
     url_encode,
     url_decode,
     jwt_encode,
     jwt_decode,
-    encode_content,
-    encode_content_bytes,
+    encode_content_as,
+    encode_content_preview,
     decode_content_bytes,
     hash_content,
     hash_content_bytes,
@@ -78,6 +77,8 @@ import initWasm, {
     inspect_certificates,
     encrypt_bytes,
     decrypt_bytes,
+    encrypt_file,
+    decrypt_file,
     generate_text_diff,
     generate_unified_text_diff,
     parse_qr_codes,
@@ -783,6 +784,8 @@ const state = {
         fileBytes: null,
         fileName: '',
         decodedBytes: null,
+        // What the rows on show encode.
+        encodedBytes: null,
     },
     currentPairTool: null,
     pairSyncing: false,
@@ -851,6 +854,7 @@ const state = {
         files: [],
         from: 'JSON',
         to: 'Parquet',
+        converting: false,
     },
     qrParse: {
         files: [],
@@ -874,6 +878,8 @@ const state = {
 
 let coderTimer = null;
 let convertTimer = null;
+let pairTimer = null;
+let pairCost = 0;
 
 // One of each version; the label says what the version is made of.
 const uuidVersions = [
@@ -1599,10 +1605,17 @@ function handleSearchKeys(event) {
     }
 }
 
-// Any button with data-copy-from copies that field; data-copy-text copies itself.
+// Any button with data-copy-from copies that field; data-copy-text copies itself;
+// data-copy-encoding copies that encoding of the whole input.
 function handleCopyButtons(event) {
-    const button = event.target.closest('[data-copy-from], [data-copy-text]');
+    const button = event.target.closest('[data-copy-from], [data-copy-text], [data-copy-encoding]');
     if (!button) return;
+    const { copyEncoding } = button.dataset;
+    if (copyEncoding) {
+        const full = encode_content_as(copyEncoding, state.coder.encodedBytes);
+        copyText(foldsCase(copyEncoding) ? full.toLowerCase() : full);
+        return;
+    }
     const source = button.dataset.copyFrom && document.getElementById(button.dataset.copyFrom);
     // innerText, not textContent: a diff is a div per line, and only layout adds the breaks.
     const value = source
@@ -1731,6 +1744,13 @@ function bindUI() {
     elements.watermarkColor?.addEventListener('input', handleWatermarkChange);
     elements.watermarkDirection?.addEventListener('change', handleWatermarkChange);
     window.addEventListener('hashchange', () => syncToolFromHash(false));
+    [
+        elements.coderInput,
+        elements.cryptoInput,
+        elements.pairInput,
+        elements.pairOutput,
+        elements.qrCustomString,
+    ].forEach((field) => field?.addEventListener('input', () => wrapUnlessHuge(field)));
     elements.coderInput?.addEventListener('input', scheduleCoder);
     elements.coderModeText?.addEventListener('click', () => setCoderInputMode('text'));
     elements.coderModeFile?.addEventListener('click', () => setCoderInputMode('file'));
@@ -2187,9 +2207,13 @@ function renderTabularFiles() {
     if (elements.tabularFiles) elements.tabularFiles.hidden = !files.length;
     elements.tabularDrop?.classList.toggle('compact', files.length > 0);
     if (elements.tabularConvert) {
-        elements.tabularConvert.disabled = !files.length;
-        elements.tabularConvert.firstChild.textContent =
-            files.length > 1 ? `Convert ${files.length} files ` : 'Convert ';
+        const { converting } = state.tabular;
+        elements.tabularConvert.disabled = !files.length || converting;
+        elements.tabularConvert.firstChild.textContent = converting
+            ? 'Converting… '
+            : files.length > 1
+              ? `Convert ${files.length} files `
+              : 'Convert ';
     }
     if (elements.tabularDownload) {
         // One file is saved from its row; Save all is for a batch.
@@ -2215,29 +2239,43 @@ function renderTabularFiles() {
 }
 
 // Each file stands alone: one that fails says why in its row and the rest still convert.
-function handleTabularConvert() {
+async function handleTabularConvert() {
     if (!state.wasmReady) {
         setTabularStatus('WebAssembly is not ready yet');
         return;
     }
     const from = elements.tabularFrom?.value || state.tabular.from;
     const to = elements.tabularTo?.value || state.tabular.to;
-    state.tabular.files.forEach((file) => {
+    const { files } = state.tabular;
+    if (state.tabular.converting) return;
+    state.tabular.converting = true;
+    renderTabularFiles();
+    for (const file of files) {
+        await nextPaint();
+        // Other files, or other formats, were chosen meanwhile.
+        if (
+            files !== state.tabular.files ||
+            from !== elements.tabularFrom.value ||
+            to !== elements.tabularTo.value
+        ) {
+            break;
+        }
         try {
             const result = convert_tabular_format(from, to, file.bytes);
-            const bytes = result?.bytes ? new Uint8Array(result.bytes) : new Uint8Array();
-            const mime = result?.mime_type || result?.mimeType || 'application/octet-stream';
             file.result = {
-                blob: new Blob([bytes], { type: mime }),
+                blob: new Blob([result.bytes], { type: result.mime_type }),
                 name: deriveOutputName(file.name, to),
-                rowCount: normalizeRowCount(result?.row_count ?? result?.rowCount ?? 0),
+                rowCount: normalizeRowCount(result.row_count),
             };
             file.error = '';
+            result.free();
         } catch (err) {
             file.result = null;
             file.error = `${err?.message || err}`;
         }
-    });
+        renderTabularFiles();
+    }
+    state.tabular.converting = false;
     setTabularStatus('');
     renderTabularFiles();
 }
@@ -2451,9 +2489,8 @@ function runCoder() {
     }
     try {
         if (mode === 'encode') {
-            renderEncodeResults(
-                normalizeMapResult(fromFile ? encode_content_bytes(bytes) : encode_content(text))
-            );
+            state.coder.encodedBytes = bytes || utf8ToBytes(text);
+            renderEncodeResults(encode_content_preview(state.coder.encodedBytes, kvPreviewLimit));
         } else if (mode === 'decode') {
             renderDecodeResult(text.trim());
         } else {
@@ -2498,19 +2535,23 @@ function renderCoderGroups(groups) {
         .join('');
 }
 
-function renderEncodeResults(map) {
-    const lower = elements.encodeLower.checked;
+// Base16 and Base32 read the same in either case; the rest are case-sensitive.
+function foldsCase(key) {
+    return elements.encodeLower.checked && /^(hex|base32)_/.test(key);
+}
+
+function renderEncodeResults(previews) {
     renderCoderGroups(
         encodingGroups.map((group) => ({
             title: group.label,
-            rows: group.variants
-                .filter((variant) => typeof map?.[variant.key] === 'string')
-                .map((variant) => {
-                    const value = map[variant.key];
-                    // Base16 and Base32 read the same in either case; the rest are case-sensitive.
-                    const folds = group.id === 'base16' || group.id === 'base32';
-                    return [variant.label, folds && lower ? value.toLowerCase() : value];
-                }),
+            rows: group.variants.map(({ key, label }) => {
+                const { text, length } = previews[key];
+                const value = foldsCase(key) ? text.toLowerCase() : text;
+                return [
+                    label,
+                    length > text.length ? { text: value, length, encoding: key } : value,
+                ];
+            }),
         }))
     );
 }
@@ -2576,7 +2617,7 @@ function renderDecodeResult(text) {
         elements.coderResults.innerHTML = `<div class="empty"><strong>Binary data, ${formatBytes(bytes.length)}</strong><span>Not text: save it as a file</span></div>`;
         return;
     }
-    elements.coderOutput.value = decoded;
+    setEditorText(elements.coderOutput, decoded);
     elements.coderOutput.hidden = false;
     elements.coderResults.hidden = true;
 }
@@ -2725,6 +2766,8 @@ function isDiffTool(toolId) {
 }
 
 function activatePairTool(toolId) {
+    clearTimeout(pairTimer);
+    pairCost = 0;
     state.currentPairTool = toolId;
     state.pairLastSource = 'input';
     elements.jwtAlgorithm?.querySelector('[data-foreign]')?.remove();
@@ -2795,9 +2838,42 @@ function showJwtAlgorithm(algorithm) {
     select.value = algorithm;
 }
 
+// Safari takes seconds to wrap megabytes without a space in them.
+const hugeWord = 2_000_000;
+
+function wrapUnlessHuge(field) {
+    const text = field.value;
+    const gap = /\s/g;
+    let huge = false;
+    for (let from = 0; !huge && from + hugeWord < text.length; from += hugeWord) {
+        gap.lastIndex = from;
+        const next = gap.exec(text);
+        huge = !next || next.index - from >= hugeWord;
+    }
+    field.classList.toggle('one-line', huge);
+}
+
+function setEditorText(field, text) {
+    field.value = text;
+    wrapUnlessHuge(field);
+}
+
 function handlePairInput(source) {
     if (!isPairTool(state.currentTool) || state.pairSyncing) return;
+    clearTimeout(pairTimer);
+    if (pairCost > pairSlow) {
+        pairTimer = setTimeout(() => measurePair(source), 150);
+    } else measurePair(source);
+}
+
+// A short text converts as it is typed. One that takes longer than a few frames waits for
+// a pause in the typing.
+const pairSlow = 30;
+
+function measurePair(source) {
+    const started = performance.now();
     runPairConversion(source);
+    pairCost = performance.now() - started;
 }
 
 function runPairConversion(source) {
@@ -3138,7 +3214,7 @@ function removeUrlQueryRow(index) {
 function setPairField(target, value) {
     if (!target) return;
     state.pairSyncing = true;
-    target.value = value || '';
+    setEditorText(target, value || '');
     state.pairSyncing = false;
 }
 
@@ -3368,14 +3444,19 @@ function renderIPv4Results(data) {
 const kvPreviewLimit = 600;
 
 function renderKvRow(label, value, note = '') {
-    const text = String(value);
-    const rest = text.length - kvPreviewLimit;
+    // An encoding of a long input comes as its start and its length, and is written out when copied.
+    const { encoding, length } = value;
+    const text = String(value.text ?? value);
+    const rest = (length ?? text.length) - kvPreviewLimit;
     const shown =
         rest > 0
             ? `${escapeHTML(text.slice(0, kvPreviewLimit))}<span class="more">… ${rest.toLocaleString('en')} more characters</span>`
             : escapeHTML(text);
     const sub = note ? `<small>${escapeHTML(note)}</small>` : '';
-    return `<li><span class="k">${escapeHTML(label)}${sub}</span><span class="v">${shown}</span><button class="icon-btn" type="button" title="Copy ${escapeAttr(label)}" data-copy-text="${escapeAttr(text)}"><svg class="i"><use href="#i-copy" /></svg></button></li>`;
+    const copy = encoding
+        ? `data-copy-encoding="${encoding}"`
+        : `data-copy-text="${escapeAttr(text)}"`;
+    return `<li><span class="k">${escapeHTML(label)}${sub}</span><span class="v">${shown}</span><button class="icon-btn" type="button" title="Copy ${escapeAttr(label)}" ${copy}><svg class="i"><use href="#i-copy" /></svg></button></li>`;
 }
 
 function renderWatermarkControls() {
@@ -3615,27 +3696,17 @@ function renderImageOriginalPreview() {
 function renderImageOutput() {
     if (!elements.imageOutputPreview) return;
     const target = state.image.result;
-    if (!target?.dataUrl) {
+    if (!target) {
         elements.imageOutputPreview.innerHTML =
             '<span class="meta">Convert to see the result</span>';
         if (elements.imageOutputMeta) elements.imageOutputMeta.textContent = '';
         return;
     }
-    elements.imageOutputPreview.innerHTML = `<img src="${escapeAttr(target.dataUrl)}" alt="Converted" />`;
+    elements.imageOutputPreview.innerHTML = `<img src="${escapeAttr(target.url)}" alt="Converted" />`;
     if (elements.imageOutputMeta) {
-        const bits = [];
-        if (target.width && target.height) bits.push(`${target.width} × ${target.height}`);
-        bits.push(target.format.toUpperCase());
-        const bytes = base64ByteLength(target.dataBase64);
-        if (bytes) bits.push(formatByteSize(bytes));
-        elements.imageOutputMeta.textContent = bits.join(' · ');
+        const { width, height, format, blob } = target;
+        elements.imageOutputMeta.textContent = `${width} × ${height} · ${format.toUpperCase()} · ${formatByteSize(blob.size)}`;
     }
-}
-
-function base64ByteLength(b64 = '') {
-    if (!b64) return 0;
-    const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
-    return Math.floor((b64.length * 3) / 4) - padding;
 }
 
 function renderImageError(message) {
@@ -3656,14 +3727,10 @@ function renderImageBatchList() {
             let outcome = '<td class="meta">Ready</td>';
             if (item?.error) outcome = `<td class="error">${escapeHTML(item.error)}</td>`;
             else if (item?.result) {
-                const res = item.result;
-                const bits = [escapeHTML(res.downloadName)];
-                if (res.width && res.height) bits.push(`${res.width} × ${res.height}`);
-                const bytes = base64ByteLength(res.dataBase64);
-                if (bytes) bits.push(formatByteSize(bytes));
-                outcome = `<td class="ok">${bits.join(' · ')}</td>`;
+                const { downloadName, width, height, blob } = item.result;
+                outcome = `<td class="ok">${escapeHTML(downloadName)} · ${width} × ${height} · ${formatByteSize(blob.size)}</td>`;
             }
-            const save = item?.result?.dataUrl
+            const save = item?.result
                 ? `<button class="icon-btn" type="button" title="Save" data-image-download="${idx}"><svg class="i"><use href="#i-save" /></svg></button>`
                 : '';
             return `<tr><td>${escapeHTML(file.name)}</td><td>${formatByteSize(file.size)}</td>${outcome}<td>${save}</td></tr>`;
@@ -3681,8 +3748,7 @@ function resetImageState() {
     state.image.fileName = '';
     state.image.fileSize = 0;
     state.image.detectedFormat = '';
-    state.image.result = null;
-    state.image.batchResults = [];
+    clearImageResults();
 }
 
 function imageOptionFormat(format) {
@@ -3751,9 +3817,8 @@ async function handleImageConvert() {
     }
     const files = state.image.files || [];
     if (!files.length || state.image.converting) return;
-    const target = elements.imageTargetFormat?.value || state.image.targetFormat || 'webp';
-    state.image.targetFormat = (target || '').toString().trim().toLowerCase();
-    const applyWatermark = Boolean(state.image.watermark.enabled);
+    const target = elements.imageTargetFormat.value;
+    state.image.targetFormat = target;
     let watermark;
     try {
         watermark = buildWatermarkPayload();
@@ -3762,92 +3827,72 @@ async function handleImageConvert() {
         return;
     }
     state.image.converting = true;
-    if (elements.imageConvert) {
-        elements.imageConvert.disabled = true;
-        elements.imageConvert.firstChild.textContent = 'Converting… ';
-    }
-    await nextPaint();
-    try {
-        // Build batch payload so the wasm helper can process files in one call.
-        const payload = [];
-        const decodeErrors = new Map();
-        for (const [idx, file] of files.entries()) {
-            const detected =
-                detectImageFormat(file.bytes, file.name) || file.detectedFormat || 'png';
-            const target = state.image.targetFormat;
-            const formatForOptions = target === 'original' ? detected : target;
-            const { background, ...rest } = state.image.optionsByFormat[formatForOptions] || {};
-            const options = background ? { ...rest, background: hexToRgb(background) } : rest;
-            let from = detected;
-            let bytes = file.bytes;
-            if (detected === 'avif') {
-                try {
-                    bytes = await decodeImageInBrowser(file.bytes, file.name);
-                    from = 'png';
-                } catch (err) {
-                    decodeErrors.set(idx, err.message);
-                }
-            }
-            // "original" means the source's format, which for a decoded AVIF is no longer `from`.
-            const to = target === 'original' ? detected : target;
-            const base = { from, to, bytes, fileName: file.name, options };
-            payload.push(applyWatermark ? { ...base, watermark } : base);
+    elements.imageConvert.disabled = true;
+    renderImageError('');
+    clearImageResults();
+    const optionsByFormat = structuredClone(state.image.optionsByFormat);
+    for (const [idx, file] of files.entries()) {
+        elements.imageConvert.firstChild.textContent =
+            files.length > 1 ? `Converting ${idx + 1} of ${files.length}… ` : 'Converting… ';
+        await nextPaint();
+        const item = await convertImage(file, target, optionsByFormat, watermark);
+        // New files were dropped meanwhile.
+        if (files !== state.image.files) {
+            if (item.result) URL.revokeObjectURL(item.result.url);
+            break;
         }
-        const raw = applyWatermark
-            ? apply_image_watermark_batch(payload)
-            : convert_image_format_batch(payload);
-        const items = Array.isArray(raw) ? raw : [];
-        state.image.batchResults = items.map((item, idx) =>
-            decodeErrors.has(idx)
-                ? { fileName: files[idx].name, error: decodeErrors.get(idx), result: null }
-                : normalizeBatchImageResult(item)
-        );
-        state.image.result = state.image.batchResults[0]?.result || null;
-        renderImageError('');
-    } catch (err) {
-        console.error(err);
-        renderImageError(err?.message || String(err));
+        state.image.batchResults[idx] = item;
+        if (idx === 0) {
+            state.image.result = item.result;
+            renderImageOutput();
+        }
+        renderImageBatchList();
     }
     state.image.converting = false;
     renderImageFiles();
 }
 
+async function convertImage(file, target, optionsByFormat, watermark) {
+    const detected = detectImageFormat(file.bytes, file.name) || file.detectedFormat || 'png';
+    // "original" means the source's format, which for a decoded AVIF is no longer `from`.
+    const to = target === 'original' ? detected : target;
+    const { background, ...rest } = optionsByFormat[to] || {};
+    const options = background ? { ...rest, background: hexToRgb(background) } : rest;
+    try {
+        const avif = detected === 'avif';
+        const bytes = avif ? await decodeImageInBrowser(file.bytes, file.name) : file.bytes;
+        const from = avif ? 'png' : detected;
+        const image = convert_image_file(from, to, bytes, file.name, options, watermark);
+        const { format, mime, width, height, downloadName } = image;
+        const blob = new Blob([image.bytes], { type: mime });
+        image.free();
+        return {
+            result: { format, width, height, downloadName, blob, url: URL.createObjectURL(blob) },
+        };
+    } catch (err) {
+        return { error: `${err?.message || err}`, result: null };
+    }
+}
+
+function clearImageResults() {
+    for (const item of state.image.batchResults) {
+        if (item?.result) URL.revokeObjectURL(item.result.url);
+    }
+    state.image.result = null;
+    state.image.batchResults = [];
+}
+
 function handleImageDownload() {
-    (state.image.batchResults || [])
-        .filter((item) => item?.result?.dataUrl)
-        .forEach(({ result }) =>
-            saveFile(result.dataUrl, result.downloadName || `converted.${result.format || 'png'}`)
-        );
+    state.image.batchResults
+        .filter((item) => item?.result)
+        .forEach(({ result }) => saveFile(result.blob, result.downloadName));
 }
 
 function handleImageBatchListClick(event) {
     const button = event.target.closest('[data-image-download]');
     if (!button) return;
     const res = (state.image.batchResults || [])[Number(button.dataset.imageDownload)]?.result;
-    if (!res?.dataUrl) return;
-    saveFile(res.dataUrl, res.downloadName || `converted.${res.format || 'png'}`);
-}
-
-function normalizeImageResult(result) {
-    const base = normalizeMapResult(result);
-    const source = Object.keys(base).length ? base : result || {};
-    const format = (source.format || source.Format || '').toString() || 'png';
-    return {
-        format,
-        mime: source.mime || source.Mime || '',
-        width: Number(source.width ?? source.Width ?? 0) || 0,
-        height: Number(source.height ?? source.Height ?? 0) || 0,
-        dataBase64: source.data_base64 || source.dataBase64 || '',
-        dataUrl: source.data_url || source.dataUrl || '',
-        downloadName: source.download_name || source.downloadName || `converted.${format}`,
-    };
-}
-
-function normalizeBatchImageResult(entry) {
-    const fileName = entry?.file_name || entry?.fileName || '';
-    const error = entry?.error || null;
-    const result = entry?.result ? normalizeImageResult(entry.result) : null;
-    return { fileName, error, result };
+    if (res) saveFile(res.blob, res.downloadName);
 }
 
 function detectImageFormat(bytes, filename = '') {
@@ -5976,7 +6021,7 @@ function refreshTotp() {
         );
         elements.totpCode.textContent = groupOtpDigits(result.code);
         elements.totpCode.dataset.copyText = result.code;
-        elements.totpBar.style.width = `${(result.remaining / result.period) * 100}%`;
+        elements.totpBar.style.transform = `scaleX(${result.remaining / result.period})`;
         elements.totpRemaining.textContent = `next code in ${result.remaining} s`;
         elements.totpError.hidden = true;
         elements.totpResult.hidden = false;
@@ -6198,10 +6243,21 @@ function diffRow(oldNumber, oldCode, newNumber, newCode) {
 
 // Lines that are the same on both sides, from oldStart and newStart on.
 function unchangedRows(oldStart, newStart, count) {
-    let html = '';
-    for (let i = 0; i < count; i++) {
+    return diffRows(count, (i) => {
         const code = `<span class="code">${escapeHTML(state.diff.left[oldStart + i] ?? '')}</span>`;
-        html += diffRow(oldStart + i + 1, code, newStart + i + 1, code);
+        return diffRow(oldStart + i + 1, code, newStart + i + 1, code);
+    });
+}
+
+const diffChunk = 100;
+
+// A long run in pieces the browser lays out only when they come near the view.
+function diffRows(count, row) {
+    const rows = Array.from({ length: count }, (_, i) => row(i));
+    if (count <= diffChunk) return rows.join('');
+    let html = '';
+    for (let i = 0; i < count; i += diffChunk) {
+        html += `<div class="diff-chunk">${rows.slice(i, i + diffChunk).join('')}</div>`;
     }
     return html;
 }
@@ -6230,18 +6286,17 @@ function renderDiff(blocks) {
     let newAt = 0;
     blocks.forEach((block, index) => {
         html += unchangedRun(oldAt, newAt, block.old_start - oldAt, index === 0, false);
-        html += '<div class="diff-block">';
-        for (let i = 0; i < Math.max(block.old.length, block.new.length); i++) {
+        const rows = diffRows(Math.max(block.old.length, block.new.length), (i) => {
             const oldLine = block.old[i];
             const newLine = block.new[i];
-            html += diffRow(
+            return diffRow(
                 oldLine ? block.old_start + i + 1 : '',
                 oldLine ? diffCode('del', oldLine) : '<span class="code none"></span>',
                 newLine ? block.new_start + i + 1 : '',
                 newLine ? diffCode('add', newLine) : '<span class="code none"></span>'
             );
-        }
-        html += '</div>';
+        });
+        html += `<div class="diff-block">${rows}</div>`;
         oldAt = block.old_start + block.old.length;
         newAt = block.new_start + block.new.length;
     });
@@ -6512,7 +6567,7 @@ function setCryptoDirection(direction) {
     state.crypto.direction = direction;
     // The result becomes the next input, so a round trip is one click.
     if (state.crypto.inputMode === 'text' && elements.cryptoOutput.value) {
-        elements.cryptoInput.value = elements.cryptoOutput.value;
+        setEditorText(elements.cryptoInput, elements.cryptoOutput.value);
     }
     elements.cryptoOutput.value = '';
     state.crypto.textResult = null;
@@ -6597,7 +6652,7 @@ function runCrypto() {
 
 function showCryptoResult(value, meta) {
     elements.cryptoError.hidden = true;
-    elements.cryptoOutput.value = value;
+    setEditorText(elements.cryptoOutput, value);
     elements.cryptoOutputMeta.textContent = meta;
 }
 
@@ -6683,37 +6738,37 @@ async function addCryptoFiles(list) {
     renderCryptoRunLabel();
 }
 
-function runCryptoFiles() {
+async function runCryptoFiles() {
     const algo = elements.cryptoAlgorithm.value;
-    const { nonceLen } = cryptoSuites[algo];
     const decrypt = state.crypto.direction === 'decrypt';
-    let key = elements.cryptoKey.value.trim() || undefined;
-    state.crypto.results = state.crypto.files.map((file) => {
+    if (!decrypt && !elements.cryptoKey.value.trim()) seedCryptoKey();
+    const key = elements.cryptoKey.value.trim();
+    const { files } = state.crypto;
+    const results = [];
+    elements.cryptoRun.disabled = true;
+    for (const file of files) {
+        await nextPaint();
         try {
-            if (!decrypt) {
-                // No nonce passed: each file gets a fresh one, kept in front of its ciphertext.
-                const out = encrypt_bytes(algo, file.bytes, key, undefined);
-                key = out.keyB64;
-                const bytes = concatBytes(
-                    base64ToBytes(out.nonceB64),
-                    base64ToBytes(out.ciphertextB64)
-                );
-                return { name: `${file.name}.encrypted`, bytes };
-            }
             if (!key) throw new Error('Needs the key it was encrypted with');
-            if (file.bytes.length < nonceLen + 16)
-                throw new Error('Too short to be a file this page encrypted');
-            const nonce = bytesToBase64(file.bytes.subarray(0, nonceLen));
-            const cipher = bytesToBase64(file.bytes.subarray(nonceLen));
-            return {
-                name: deriveDecryptedName(file.name),
-                bytes: decrypt_bytes(algo, cipher, key, nonce),
-            };
+            results.push({
+                name: decrypt ? deriveDecryptedName(file.name) : `${file.name}.encrypted`,
+                bytes: (decrypt ? decrypt_file : encrypt_file)(algo, file.bytes, key),
+            });
         } catch (err) {
-            return { error: cryptoErrorText(err) };
+            results.push({ error: cryptoErrorText(err) });
         }
-    });
-    if (key) elements.cryptoKey.value = key;
+    }
+    elements.cryptoRun.disabled = false;
+    // The files, the key or the settings were changed meanwhile.
+    if (
+        files !== state.crypto.files ||
+        decrypt !== (state.crypto.direction === 'decrypt') ||
+        algo !== elements.cryptoAlgorithm.value ||
+        key !== elements.cryptoKey.value.trim()
+    ) {
+        return;
+    }
+    state.crypto.results = results;
     renderCryptoFiles();
 }
 
@@ -6768,20 +6823,6 @@ function seedCryptoKey() {
     const suite = cryptoSuites[elements.cryptoAlgorithm.value];
     elements.cryptoKey.value = randomSaltBase64(suite.keyLen);
     handleCryptoKeyChange();
-}
-
-function base64ToBytes(b64) {
-    const binary = atob(b64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-    return bytes;
-}
-
-function concatBytes(a, b) {
-    const out = new Uint8Array(a.length + b.length);
-    out.set(a);
-    out.set(b, a.length);
-    return out;
 }
 
 function clampNumber(value, min, max, fallback) {

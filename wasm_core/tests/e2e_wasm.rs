@@ -9,15 +9,15 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen_test::*;
 
 use wasm_core::{
-    apply_image_watermark, argon2_hash, argon2_verify, bcrypt_hash, bcrypt_verify,
+    argon2_hash, argon2_verify, bcrypt_hash, bcrypt_verify, convert_image_file,
     convert_image_format, convert_number_base, convert_tabular_format, convert_units, cron_runs,
-    decode_content, decode_content_bytes, decrypt_bytes, encode_content, encode_content_bytes,
-    encrypt_bytes, format_timestamp, generate_ascii_art, generate_insert_statements,
-    generate_qr_code, generate_text_diff, generate_unified_text_diff, generate_user_agents,
-    generate_uuids, hash_content, hash_content_bytes, html_to_markdown_text, inspect_certificates,
-    ipv4_info, jwt_decode, jwt_encode, list_ascii_fonts, markdown_to_html_text,
-    random_number_sequences, random_numeric_range_sequences, read_cron, read_timestamp,
-    timestamp_formats, totp_token, transform_format, url_decode, url_encode,
+    decode_content, decode_content_bytes, decrypt_bytes, encode_content, encode_content_as,
+    encode_content_preview, encrypt_bytes, format_timestamp, generate_ascii_art,
+    generate_insert_statements, generate_qr_code, generate_text_diff, generate_unified_text_diff,
+    generate_user_agents, generate_uuids, hash_content, hash_content_bytes, html_to_markdown_text,
+    inspect_certificates, ipv4_info, jwt_decode, jwt_encode, list_ascii_fonts,
+    markdown_to_html_text, random_number_sequences, random_numeric_range_sequences, read_cron,
+    read_timestamp, timestamp_formats, totp_token, transform_format, url_decode, url_encode,
 };
 
 wasm_bindgen_test_configure!(run_in_browser);
@@ -357,8 +357,9 @@ fn tabular_round_trip_csv_to_parquet_and_back() {
     let parquet = convert_tabular_format("CSV", "Parquet", csv).expect("csv -> parquet");
     assert_eq!(parquet.mime_type(), "application/x-parquet");
     assert_eq!(parquet.row_count(), 2);
-    let back = convert_tabular_format("Parquet", "CSV", &parquet.bytes()).expect("parquet -> csv");
-    let text = String::from_utf8(back.bytes()).unwrap();
+    let back = convert_tabular_format("Parquet", "CSV", &parquet.bytes().to_vec())
+        .expect("parquet -> csv");
+    let text = String::from_utf8(back.bytes().to_vec()).unwrap();
     assert!(text.contains("Ada"));
     assert!(text.contains("Bob"));
 }
@@ -419,27 +420,20 @@ fn image_watermark_round_trip() {
     set_field("color", JsValue::from_str("#FF00FF"));
     set_field("direction", JsValue::from_str("both"));
 
-    let js_val = apply_image_watermark(
+    let image = convert_image_file(
         "png",
         "original",
         &png_bytes,
-        watermark.into(),
+        "photo one.png",
         JsValue::NULL,
+        watermark.into(),
     )
     .expect("watermark via wasm");
-    let obj = js_to_json(js_val);
-    assert_eq!(field(&obj, "format"), "png");
-    assert_eq!(field(&obj, "mime"), "image/png");
-    let data_url = field(&obj, "data_url");
-    assert!(data_url.starts_with("data:image/png;base64,"));
-    let width = obj
-        .get("width")
-        .and_then(|v| v.as_u64())
-        .unwrap_or_default();
-    let height = obj
-        .get("height")
-        .and_then(|v| v.as_u64())
-        .unwrap_or_default();
+    assert_eq!(image.format(), "png");
+    assert_eq!(image.mime(), "image/png");
+    assert_eq!(image.download_name(), "photo one.png");
+    assert_eq!(&image.bytes().to_vec()[1..4], b"PNG");
+    let (width, height) = (image.width(), image.height());
     assert_eq!((width, height), (2, 2));
 }
 
@@ -735,9 +729,12 @@ fn coder_supports_file_controls_in_markup() {
 
 #[wasm_bindgen_test]
 fn base_encode_accepts_raw_bytes() {
-    let map = js_to_json(encode_content_bytes(&[0u8, 0xFF, 0x10]).expect("encode bytes"));
-    assert_eq!(field(&map, "base64_standard"), "AP8Q");
-    assert_eq!(field(&map, "hex_upper"), "00FF10");
+    let bytes = [0u8, 0xFF, 0x10];
+    let map = js_to_json(encode_content_preview(&bytes, 600).expect("encode bytes"));
+    assert_eq!(field(&map["base64_standard"], "text"), "AP8Q");
+    assert_eq!(map["hex_upper"]["length"], 6);
+    let whole = encode_content_as("hex_upper", &bytes).expect("encode one");
+    assert_eq!(whole, "00FF10");
 }
 
 #[wasm_bindgen_test]

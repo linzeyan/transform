@@ -484,6 +484,10 @@ kbd {
     word-break: break-all;
 }
 
+.editor.wrap.one-line {
+    white-space: pre;
+}
+
 .editor::placeholder {
     color: var(--ui-faint);
 }
@@ -830,7 +834,8 @@ kbd {
     display: block;
     height: 100%;
     background: var(--ui-accent);
-    transition: width 0.3s linear;
+    transform-origin: left;
+    transition: transform 0.3s linear;
 }
 
 /* A yes/no answer under the fields it judged (a password against a stored hash). */
@@ -1126,6 +1131,11 @@ kbd {
 .diff-row {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.diff-chunk {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 100lh;
 }
 
 .diff .ln {

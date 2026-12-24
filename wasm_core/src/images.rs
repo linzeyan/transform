@@ -83,30 +83,6 @@ pub struct ImageConversionResult {
     pub download_name: String,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ImageBatchInput {
-    /// Source format hint (file extension) used when magic bytes are ambiguous.
-    pub from: String,
-    /// Target format requested by the UI.
-    pub to: String,
-    /// Raw image bytes selected by the user.
-    pub bytes: Vec<u8>,
-    /// Original file name so we can preserve the stem in downloads.
-    pub file_name: Option<String>,
-    /// Optional per-format encoder options.
-    #[serde(default)]
-    pub options: ImageOptions,
-}
-
-#[derive(Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ImageBatchResult {
-    pub file_name: String,
-    pub result: Option<ImageConversionResult>,
-    pub error: Option<String>,
-}
-
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum WatermarkDirection {
@@ -145,18 +121,6 @@ pub struct WatermarkOptions {
     /// Tiling direction across the canvas.
     #[serde(default)]
     pub direction: WatermarkDirection,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WatermarkBatchInput {
-    pub from: String,
-    pub to: String,
-    pub bytes: Vec<u8>,
-    pub file_name: Option<String>,
-    #[serde(default)]
-    pub options: ImageOptions,
-    pub watermark: WatermarkOptions,
 }
 
 fn default_watermark_opacity() -> f32 {
@@ -269,69 +233,61 @@ pub struct ImageOptions {
     pub background: Option<[u8; 3]>,
 }
 
-/// Converts image bytes between JPG/PNG/WebP/AVIF.
+/// An encoded picture before anything wraps it for JS.
+#[derive(Debug)]
+pub struct EncodedImage {
+    pub bytes: Vec<u8>,
+    pub format: &'static str,
+    pub mime: &'static str,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Decodes, stamps when asked, and encodes one image.
+pub fn convert_image(
+    from: &str,
+    to: &str,
+    bytes: &[u8],
+    options: ImageOptions,
+    watermark: Option<WatermarkOptions>,
+) -> Result<EncodedImage, String> {
+    if bytes.is_empty() {
+        return Err("input image is empty".into());
+    }
+    let source = PictureFormat::parse(from)?;
+    let target = resolve_target_format(from, to)?;
+    let mut image = decode_image(bytes, source)?;
+    if let Some(watermark) = watermark {
+        image = DynamicImage::ImageRgba8(apply_watermark(image, &watermark.normalize()?));
+    }
+    let (width, height) = image.dimensions();
+    Ok(EncodedImage {
+        bytes: encode_image(image, target, options)?,
+        format: target.extension(),
+        mime: target.mime(),
+        width,
+        height,
+    })
+}
+
+/// The same for a caller that takes the image as text (poly's editor commands).
 pub fn convert_image_bytes(
     from: &str,
     to: &str,
     bytes: &[u8],
     options: ImageOptions,
 ) -> Result<ImageConversionResult, String> {
-    if bytes.is_empty() {
-        return Err("input image is empty".into());
-    }
-    let source = PictureFormat::parse(from)?;
-    let target = resolve_target_format(from, to)?;
-    let decoded = decode_image(bytes, source)?;
-    let (width, height) = decoded.dimensions();
-    let encoded = encode_image(&decoded, target, options)?;
-    let data_base64 = STANDARD.encode(&encoded);
-    let data_url = format!("data:{};base64,{}", target.mime(), data_base64);
+    let image = convert_image(from, to, bytes, options, None)?;
+    let data_base64 = STANDARD.encode(&image.bytes);
     Ok(ImageConversionResult {
-        format: target.extension().into(),
-        mime: target.mime().into(),
-        width,
-        height,
+        format: image.format.into(),
+        mime: image.mime.into(),
+        width: image.width,
+        height: image.height,
+        data_url: format!("data:{};base64,{}", image.mime, data_base64),
         data_base64,
-        data_url,
-        download_name: format!("converted.{}", target.extension()),
+        download_name: format!("converted.{}", image.format),
     })
-}
-
-/// Runs the single-file converter for each entry while preserving names and isolating failures.
-pub fn convert_image_batch(entries: Vec<ImageBatchInput>) -> Result<Vec<ImageBatchResult>, String> {
-    let mut results = Vec::with_capacity(entries.len());
-    for entry in entries {
-        let name = entry
-            .file_name
-            .as_deref()
-            .map(str::to_string)
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| "converted".to_string());
-        if entry.bytes.is_empty() {
-            results.push(ImageBatchResult {
-                file_name: name,
-                result: None,
-                error: Some("input image is empty".into()),
-            });
-            continue;
-        }
-        match convert_image_bytes(&entry.from, &entry.to, &entry.bytes, entry.options) {
-            Ok(mut res) => {
-                res.download_name = derive_download_name(&name, &res.format);
-                results.push(ImageBatchResult {
-                    file_name: name,
-                    result: Some(res),
-                    error: None,
-                });
-            }
-            Err(err) => results.push(ImageBatchResult {
-                file_name: name,
-                result: None,
-                error: Some(err),
-            }),
-        }
-    }
-    Ok(results)
 }
 
 fn resolve_target_format(source: &str, target: &str) -> Result<PictureFormat, String> {
@@ -342,106 +298,7 @@ fn resolve_target_format(source: &str, target: &str) -> Result<PictureFormat, St
     }
 }
 
-fn conversion_result_from_bytes(
-    encoded: Vec<u8>,
-    target: PictureFormat,
-    width: u32,
-    height: u32,
-    download_name: String,
-) -> ImageConversionResult {
-    let data_base64 = STANDARD.encode(&encoded);
-    let data_url = format!("data:{};base64,{}", target.mime(), data_base64);
-    ImageConversionResult {
-        format: target.extension().into(),
-        mime: target.mime().into(),
-        width,
-        height,
-        data_base64,
-        data_url,
-        download_name,
-    }
-}
-
-fn encode_image_result(
-    image: &DynamicImage,
-    target: PictureFormat,
-    options: ImageOptions,
-    download_name: String,
-) -> Result<ImageConversionResult, String> {
-    let (width, height) = image.dimensions();
-    encode_image(image, target, options)
-        .map(|bytes| conversion_result_from_bytes(bytes, target, width, height, download_name))
-}
-
-pub fn apply_image_watermark_bytes(
-    from: &str,
-    to: &str,
-    bytes: &[u8],
-    options: ImageOptions,
-    watermark: WatermarkOptions,
-) -> Result<ImageConversionResult, String> {
-    if bytes.is_empty() {
-        return Err("input image is empty".into());
-    }
-    let source_fmt = PictureFormat::parse(from)?;
-    let target_fmt = resolve_target_format(from, to)?;
-    let decoded = decode_image(bytes, source_fmt)?;
-    let normalized = watermark.normalize()?;
-    let stamped = apply_watermark(&decoded, &normalized);
-    let download_name = derive_download_name("watermarked", target_fmt.extension());
-    encode_image_result(
-        &DynamicImage::ImageRgba8(stamped),
-        target_fmt,
-        options,
-        download_name,
-    )
-}
-
-pub fn apply_image_watermark_batch(
-    entries: Vec<WatermarkBatchInput>,
-) -> Result<Vec<ImageBatchResult>, String> {
-    let mut results = Vec::with_capacity(entries.len());
-    for entry in entries {
-        let name = entry
-            .file_name
-            .as_deref()
-            .map(str::to_string)
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| "converted".to_string());
-        if entry.bytes.is_empty() {
-            results.push(ImageBatchResult {
-                file_name: name,
-                result: None,
-                error: Some("input image is empty".into()),
-            });
-            continue;
-        }
-        match apply_image_watermark_bytes(
-            &entry.from,
-            &entry.to,
-            &entry.bytes,
-            entry.options,
-            entry.watermark.clone(),
-        ) {
-            Ok(mut res) => {
-                res.download_name = derive_download_name(&name, &res.format);
-                results.push(ImageBatchResult {
-                    file_name: name,
-                    result: Some(res),
-                    error: None,
-                });
-            }
-            Err(err) => results.push(ImageBatchResult {
-                file_name: name,
-                result: None,
-                error: Some(err),
-            }),
-        }
-    }
-    Ok(results)
-}
-
-fn derive_download_name(original: &str, target_ext: &str) -> String {
+pub fn derive_download_name(original: &str, target_ext: &str) -> String {
     let ext = if target_ext.is_empty() {
         "img"
     } else {
@@ -483,7 +340,7 @@ fn decode_image(bytes: &[u8], fallback: PictureFormat) -> Result<DynamicImage, S
 }
 
 fn encode_image(
-    image: &DynamicImage,
+    image: DynamicImage,
     target: PictureFormat,
     options: ImageOptions,
 ) -> Result<Vec<u8>, String> {
@@ -494,21 +351,28 @@ fn encode_image(
             // JPG has no alpha. Dropping it kept the colour under transparent
             // pixels, which is usually black; composite over a background instead.
             let background = options.background.unwrap_or([255, 255, 255]);
-            let rgba = image.to_rgba8();
-            let (width, height) = rgba.dimensions();
-            let mut rgb = image::RgbImage::new(width, height);
-            for (out, px) in rgb.pixels_mut().zip(rgba.pixels()) {
-                let alpha = u32::from(px[3]);
-                for c in 0..3 {
-                    let over = u32::from(px[c]) * alpha + u32::from(background[c]) * (255 - alpha);
-                    out[c] = ((over + 127) / 255) as u8;
+            let rgb = if image.color().has_alpha() {
+                let rgba = image.into_rgba8();
+                let mut rgb = image::RgbImage::new(rgba.width(), rgba.height());
+                for (out, px) in rgb.pixels_mut().zip(rgba.pixels()) {
+                    let alpha = u32::from(px[3]);
+                    for c in 0..3 {
+                        let over =
+                            u32::from(px[c]) * alpha + u32::from(background[c]) * (255 - alpha);
+                        out[c] = ((over + 127) / 255) as u8;
+                    }
                 }
-            }
-            let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(
-                Cursor::new(&mut buffer),
-                quality,
-            );
-            enc.encode(rgb.as_raw(), width, height, image::ColorType::Rgb8.into())
+                rgb
+            } else {
+                image.into_rgb8()
+            };
+            image::codecs::jpeg::JpegEncoder::new_with_quality(Cursor::new(&mut buffer), quality)
+                .encode(
+                    rgb.as_raw(),
+                    rgb.width(),
+                    rgb.height(),
+                    ExtendedColorType::Rgb8,
+                )
                 .map_err(|err| format!("failed to encode JPG: {err}"))?;
         }
         PictureFormat::Png => {
@@ -524,10 +388,14 @@ fn encode_image(
                 compression,
                 FilterType::Adaptive,
             );
-            let rgba = image.to_rgba8();
-            let (width, height) = rgba.dimensions();
+            let image = eight_bit(image);
             encoder
-                .write_image(rgba.as_raw(), width, height, ExtendedColorType::Rgba8)
+                .write_image(
+                    image.as_bytes(),
+                    image.width(),
+                    image.height(),
+                    image.color().into(),
+                )
                 .map_err(|err| format!("failed to encode PNG: {err}"))?;
         }
         PictureFormat::Webp => {
@@ -535,13 +403,25 @@ fn encode_image(
             // callers request quality < 100, so we avoid pulling libwebp C bindings.
             let requested_quality = options.quality.unwrap_or(100).clamp(1, 100);
             let lossless = options.lossless.unwrap_or(requested_quality == 100);
-            let mut rgba = image.to_rgba8();
+            let mut image = eight_bit(image);
             if !lossless {
-                quantize_rgb_for_webp(rgba.as_mut(), requested_quality);
+                match &mut image {
+                    DynamicImage::ImageRgb8(rgb) => {
+                        quantize_rgb_for_webp::<3>(rgb.as_mut(), requested_quality)
+                    }
+                    DynamicImage::ImageRgba8(rgba) => {
+                        quantize_rgb_for_webp::<4>(rgba.as_mut(), requested_quality)
+                    }
+                    _ => unreachable!("eight_bit gives RGB or RGBA"),
+                }
             }
-            let (width, height) = rgba.dimensions();
-            let enc = image::codecs::webp::WebPEncoder::new_lossless(Cursor::new(&mut buffer));
-            enc.encode(rgba.as_raw(), width, height, ExtendedColorType::Rgba8)
+            image::codecs::webp::WebPEncoder::new_lossless(Cursor::new(&mut buffer))
+                .encode(
+                    image.as_bytes(),
+                    image.width(),
+                    image.height(),
+                    image.color().into(),
+                )
                 .map_err(|err| format!("failed to encode WebP: {err}"))?;
         }
         PictureFormat::Avif => {
@@ -554,14 +434,27 @@ fn encode_image(
                 speed,
                 final_quality,
             );
-            let rgba = image.to_rgba8();
-            let (width, height) = rgba.dimensions();
+            let image = eight_bit(image);
             encoder
-                .write_image(rgba.as_raw(), width, height, ExtendedColorType::Rgba8)
+                .write_image(
+                    image.as_bytes(),
+                    image.width(),
+                    image.height(),
+                    image.color().into(),
+                )
                 .map_err(|err| format!("failed to encode {}: {err}", target.label()))?;
         }
     }
     Ok(buffer)
+}
+
+/// RGB, or RGBA when the picture has an alpha channel, 8 bits each.
+fn eight_bit(image: DynamicImage) -> DynamicImage {
+    if image.color().has_alpha() {
+        DynamicImage::ImageRgba8(image.into_rgba8())
+    } else {
+        DynamicImage::ImageRgb8(image.into_rgb8())
+    }
 }
 
 fn mask_pixels(mask: &WatermarkMask, alpha: u8) -> Vec<(i32, i32, u8)> {
@@ -578,8 +471,8 @@ fn mask_pixels(mask: &WatermarkMask, alpha: u8) -> Vec<(i32, i32, u8)> {
         .collect()
 }
 
-fn apply_watermark(image: &DynamicImage, opts: &NormalizedWatermark) -> RgbaImage {
-    let mut canvas = image.to_rgba8();
+fn apply_watermark(image: DynamicImage, opts: &NormalizedWatermark) -> RgbaImage {
+    let mut canvas = image.into_rgba8();
     let (img_w, img_h) = canvas.dimensions();
     let center_x = img_w as f32 / 2.0;
     let center_y = img_h as f32 / 2.0;
@@ -658,20 +551,21 @@ fn apply_watermark(image: &DynamicImage, opts: &NormalizedWatermark) -> RgbaImag
 }
 
 /// Maps a WebP quality slider (1-100) to a reduced RGB palette and updates the
-/// provided RGBA buffer in place. Alpha is left untouched so transparency stays
+/// provided RGB or RGBA buffer in place. Alpha is left untouched so transparency stays
 /// crisp while color detail becomes more compressible for the pure-Rust encoder.
-fn quantize_rgb_for_webp(data: &mut [u8], quality: u8) {
+fn quantize_rgb_for_webp<const CHANNELS: usize>(data: &mut [u8], quality: u8) {
     if quality >= 100 {
         return;
     }
     let levels = webp_levels_from_quality(quality);
     let step = 255.0 / (levels as f32 - 1.0);
-    for pixel in data.as_chunks_mut::<4>().0 {
+    let quantized: [u8; 256] = std::array::from_fn(|value| {
+        let bucket = (value as f32 / step).round();
+        (bucket * step).round().clamp(0.0, 255.0) as u8
+    });
+    for pixel in data.as_chunks_mut::<CHANNELS>().0 {
         for channel in pixel.iter_mut().take(3) {
-            let value = f32::from(*channel);
-            let bucket = (value / step).round();
-            let quantized = (bucket * step).round().clamp(0.0, 255.0) as u8;
-            *channel = quantized;
+            *channel = quantized[usize::from(*channel)];
         }
     }
 }
@@ -868,58 +762,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn convert_image_batch_preserves_names_and_results() {
-        let png_bytes = encode_sample_as(PictureFormat::Png);
-        let jpg_bytes = encode_sample_as(PictureFormat::Jpeg);
-        let batch = vec![
-            ImageBatchInput {
-                from: "png".into(),
-                to: "webp".into(),
-                bytes: png_bytes.clone(),
-                file_name: Some("first.png".into()),
-                options: ImageOptions::default(),
-            },
-            ImageBatchInput {
-                from: "jpg".into(),
-                to: "avif".into(),
-                bytes: jpg_bytes.clone(),
-                file_name: Some("second photo.jpg".into()),
-                options: ImageOptions::default(),
-            },
-        ];
-        let results = convert_image_batch(batch).expect("batch convert");
-        assert_eq!(results.len(), 2);
-        let first = results.first().expect("first result");
-        let second = results.get(1).expect("second result");
-        assert_eq!(first.file_name, "first.png");
-        assert!(first.error.is_none(), "unexpected error: {:?}", first.error);
-        let first_res = first.result.as_ref().expect("first payload");
-        assert_eq!(first_res.format, "webp");
-        assert_eq!(first_res.download_name, "first.webp");
-        assert_eq!(second.file_name, "second photo.jpg");
-        let second_res = second.result.as_ref().expect("second payload");
-        assert_eq!(second_res.format, "avif");
-        assert_eq!(second_res.download_name, "second photo.avif");
-    }
-
-    #[test]
-    fn convert_image_batch_handles_empty_inputs() {
-        let batch = vec![ImageBatchInput {
-            from: "png".into(),
-            to: "jpg".into(),
-            bytes: Vec::new(),
-            file_name: Some("blank.png".into()),
-            options: ImageOptions::default(),
-        }];
-        let results = convert_image_batch(batch).expect("batch convert");
-        assert_eq!(results.len(), 1);
-        let res = &results[0];
-        assert_eq!(res.file_name, "blank.png");
-        assert!(res.result.is_none());
-        assert_eq!(res.error.as_deref(), Some("input image is empty"));
-    }
-
     fn solid_mask(width: u32, height: u32) -> WatermarkMask {
         WatermarkMask {
             width,
@@ -928,8 +770,8 @@ mod tests {
         }
     }
 
-    fn changed_pixels(before: &DynamicImage, data_base64: &str) -> usize {
-        let after = image::load_from_memory(&STANDARD.decode(data_base64).unwrap()).unwrap();
+    fn changed_pixels(before: &DynamicImage, bytes: &[u8]) -> usize {
+        let after = image::load_from_memory(bytes).unwrap();
         before
             .to_rgba8()
             .pixels()
@@ -941,19 +783,19 @@ mod tests {
     #[test]
     fn watermark_rejects_empty_text() {
         let png_bytes = encode_sample_as(PictureFormat::Png);
-        let err = apply_image_watermark_bytes(
+        let err = convert_image(
             "png",
             "png",
             &png_bytes,
             ImageOptions::default(),
-            WatermarkOptions {
+            Some(WatermarkOptions {
                 mask: WatermarkMask {
                     width: 4,
                     height: 2,
                     alpha: vec![0; 8],
                 },
                 ..Default::default()
-            },
+            }),
         )
         .unwrap_err();
         assert!(err.to_lowercase().contains("watermark text"));
@@ -962,24 +804,24 @@ mod tests {
     #[test]
     fn watermark_draws_and_preserves_dimensions() {
         let png_bytes = encode_sample_as(PictureFormat::Png);
-        let res = apply_image_watermark_bytes(
+        let res = convert_image(
             "png",
             "png",
             &png_bytes,
             ImageOptions::default(),
-            WatermarkOptions {
+            Some(WatermarkOptions {
                 mask: solid_mask(3, 2),
                 opacity: 0.5,
                 rotation_deg: 30.0,
                 spacing: 12,
                 color: "#FF0000".into(),
                 direction: WatermarkDirection::Both,
-            },
+            }),
         )
         .expect("watermark applied");
         assert_eq!(res.width, 2);
         assert_eq!(res.height, 2);
-        assert!(res.data_base64.len() > 8);
+        assert!(res.bytes.len() > 8);
     }
 
     // A 64x48 image with one horizontal row of text came out untouched while the
@@ -988,40 +830,40 @@ mod tests {
     fn watermark_horizontal_marks_a_small_image() {
         let source = gradient_rgba(64, 48);
         let png_bytes = encode_dynamic_as(&source, PictureFormat::Png);
-        let res = apply_image_watermark_bytes(
+        let res = convert_image(
             "png",
             "png",
             &png_bytes,
             ImageOptions::default(),
-            WatermarkOptions {
+            Some(WatermarkOptions {
                 mask: solid_mask(20, 10),
                 opacity: 0.7,
                 rotation_deg: 0.0,
                 spacing: 1, // below minimum, clamped
                 color: "#00FF00".into(),
                 direction: WatermarkDirection::Horizontal,
-            },
+            }),
         )
         .expect("watermark applied");
-        assert!(changed_pixels(&source, &res.data_base64) > 100);
+        assert!(changed_pixels(&source, &res.bytes) > 100);
     }
 
     #[test]
     fn watermark_rejects_a_mask_of_the_wrong_size() {
         let png_bytes = encode_sample_as(PictureFormat::Png);
-        let err = apply_image_watermark_bytes(
+        let err = convert_image(
             "png",
             "png",
             &png_bytes,
             ImageOptions::default(),
-            WatermarkOptions {
+            Some(WatermarkOptions {
                 mask: WatermarkMask {
                     width: 4,
                     height: 4,
                     alpha: vec![255; 3],
                 },
                 ..Default::default()
-            },
+            }),
         )
         .unwrap_err();
         assert!(err.contains("size"), "{err}");
@@ -1090,16 +932,16 @@ mod tests {
     #[test]
     fn watermark_zero_opacity_rejected() {
         let png_bytes = encode_sample_as(PictureFormat::Png);
-        let err = apply_image_watermark_bytes(
+        let err = convert_image(
             "png",
             "png",
             &png_bytes,
             ImageOptions::default(),
-            WatermarkOptions {
+            Some(WatermarkOptions {
                 mask: solid_mask(3, 2),
                 opacity: 0.0,
                 ..Default::default()
-            },
+            }),
         );
         assert!(err.is_err());
         assert!(err.unwrap_err().contains("opacity"));
@@ -1112,17 +954,17 @@ mod tests {
     #[test]
     fn watermark_vertical_direction() {
         let png_bytes = encode_sample_as(PictureFormat::Png);
-        let res = apply_image_watermark_bytes(
+        let res = convert_image(
             "png",
             "png",
             &png_bytes,
             ImageOptions::default(),
-            WatermarkOptions {
+            Some(WatermarkOptions {
                 mask: solid_mask(3, 2),
                 opacity: 0.5,
                 direction: WatermarkDirection::Vertical,
                 ..Default::default()
-            },
+            }),
         );
         assert!(res.is_ok());
     }
@@ -1130,17 +972,17 @@ mod tests {
     #[test]
     fn watermark_horizontal_direction() {
         let png_bytes = encode_sample_as(PictureFormat::Png);
-        let res = apply_image_watermark_bytes(
+        let res = convert_image(
             "png",
             "png",
             &png_bytes,
             ImageOptions::default(),
-            WatermarkOptions {
+            Some(WatermarkOptions {
                 mask: solid_mask(3, 2),
                 opacity: 0.5,
                 direction: WatermarkDirection::Horizontal,
                 ..Default::default()
-            },
+            }),
         );
         assert!(res.is_ok());
     }
@@ -1216,6 +1058,21 @@ mod tests {
         assert_eq!(result.height, 12);
     }
 
+    // A JPG has no alpha to keep: writing one cost a third more bytes to compress.
+    #[test]
+    fn opaque_pictures_are_written_without_an_alpha_channel() {
+        let fixture = gradient_rgba(16, 12);
+        let jpg_bytes = encode_dynamic_as(&fixture, PictureFormat::Jpeg);
+        let source = decode_rgba(&jpg_bytes, PictureFormat::Jpeg).to_rgb8();
+        for target in ["png", "webp"] {
+            let options = ImageOptions::default();
+            let out = convert_image("jpg", target, &jpg_bytes, options, None).expect(target);
+            let decoded = image::load_from_memory(&out.bytes).expect(target);
+            assert!(!decoded.color().has_alpha(), "{target}");
+            assert_eq!(decoded.to_rgb8(), source, "{target}");
+        }
+    }
+
     #[test]
     fn conversion_preserves_dimensions_jpg_to_webp() {
         let fixture = gradient_rgba(10, 20);
@@ -1246,7 +1103,7 @@ mod tests {
     fn quantize_rgb_quality_100_is_noop() {
         let mut data = vec![100u8, 150, 200, 255, 50, 75, 100, 255];
         let original = data.clone();
-        quantize_rgb_for_webp(&mut data, 100);
+        quantize_rgb_for_webp::<4>(&mut data, 100);
         assert_eq!(data, original, "quality 100 should be a no-op");
     }
 
@@ -1256,12 +1113,12 @@ mod tests {
 
     #[test]
     fn watermark_empty_bytes_returns_error() {
-        let err = apply_image_watermark_bytes(
+        let err = convert_image(
             "png",
             "png",
             &[],
             ImageOptions::default(),
-            WatermarkOptions::default(),
+            Some(WatermarkOptions::default()),
         );
         assert!(err.is_err());
         assert_eq!(err.unwrap_err(), "input image is empty");
