@@ -109,6 +109,20 @@
     font-weight: 500;
 }
 
+.nav-foot {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 16px;
+    border-top: 1px solid var(--ui-border);
+    color: var(--ui-muted);
+    text-decoration: none;
+}
+
+.nav-foot:hover {
+    color: var(--ui-fg);
+}
+
 .nav-toggle {
     display: none;
     align-self: center;
