@@ -11,7 +11,11 @@ A lightweight Rust/WebAssembly rewrite of the original `transform-go` toolbox. I
 - Cron expressions in words, field by field, with their next runs in any zone, and a builder that writes them
 - JSON ⇄ YAML/TOML/XML/JSON Schema/Go Struct conversions
 - Markdown ⇄ HTML pair tool driven by the wasm module
-- HTML and SVG preview in a sandbox, with scripts and network off until you turn them on
+- HTML and SVG preview in a sandbox, with scripts and network off until you turn them on; an SVG can be saved as a PNG of any width or copied as a data URI
+- Regular expressions as JavaScript runs them: matches marked in the text, their groups, and replacements
+- JSON Path ([RFC 9535](https://www.rfc-editor.org/rfc/rfc9535)): the values a path picks, or where each of them is
+- Colours in every CSS notation, with their WCAG contrast and eleven shades
+- curl commands as code in JavaScript, Python, Go, Rust, Swift, Java, C#, PHP and Ruby
 
 The page speaks English and Traditional Chinese (正體中文). It follows the browser's language, and the menu in the sidebar changes it.
 

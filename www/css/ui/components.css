@@ -127,6 +127,7 @@ body.ui {
 .bar-end {
     margin-left: auto;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
 }
@@ -151,6 +152,11 @@ body.ui {
 .field.grow > .input {
     flex: 1;
     min-width: 0;
+}
+
+/* A row of its own under the rest of the bar. */
+.field.grow.line {
+    flex-basis: 100%;
 }
 
 /* A filter: the magnifier sits inside the box, as in the tool list. */
@@ -636,6 +642,7 @@ kbd {
     align-items: baseline;
     gap: 4px;
     font-size: var(--ui-size-sm);
+    white-space: normal;
 }
 
 .group-title .caution .i {
@@ -1433,6 +1440,205 @@ kbd {
     user-select: text;
 }
 
+/* ---- Regex ---- */
+
+/* The slashes a pattern is written between in code. */
+.slashed {
+    gap: 6px;
+}
+
+.slashed > span {
+    color: var(--ui-faint);
+    font: calc(var(--ui-size-mono) + 2px) var(--ui-mono);
+}
+
+/* The text and, behind it, the same text with only its highlights showing. */
+.marked {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.marked > .editor {
+    grid-area: 1 / 1;
+    overflow-y: scroll;
+}
+
+.marked > div {
+    color: transparent;
+    pointer-events: none;
+}
+
+.marked > div::selection {
+    background: transparent;
+}
+
+/* Two tints in turn, or matches that touch would read as one. */
+::highlight(match-odd) {
+    background-color: var(--ui-match);
+}
+
+::highlight(match-even) {
+    background-color: var(--ui-match-next);
+}
+
+.kv.matches {
+    grid-template-columns: minmax(64px, max-content) minmax(0, max-content) auto 1fr;
+}
+
+.kv.matches button.k {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ui-accent);
+    font: var(--ui-size-sm) var(--ui-mono);
+    font-variant-numeric: tabular-nums;
+    text-align: left;
+    cursor: pointer;
+}
+
+.kv.matches button.k:hover {
+    text-decoration: underline;
+}
+
+.kv.matches .v {
+    white-space: pre-wrap;
+}
+
+.kv.matches .v .more:first-child {
+    margin-left: 0;
+}
+
+/* A group belongs to the match above it. */
+.kv.matches > .part {
+    min-height: 26px;
+    border-top: 0;
+}
+
+.kv.matches > .part .k {
+    padding-left: 12px;
+    font-family: var(--ui-mono);
+}
+
+.kv.matches > .part .v {
+    padding-block: 3px;
+    color: var(--ui-muted);
+}
+
+/* ---- Colour ---- */
+
+.kv.notations {
+    grid-template-columns: 88px minmax(0, max-content) auto 1fr;
+}
+
+.tool-body input[type='color'].large {
+    width: calc(var(--ui-h) + 8px);
+    height: calc(var(--ui-h) + 8px);
+}
+
+.ui .input[aria-invalid='true'] {
+    border-color: var(--ui-danger);
+}
+
+.contrast-back {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding-left: 8px;
+}
+
+.contrast-back .input {
+    width: 180px;
+}
+
+/* The pair itself, at the size of text it is judged for. */
+.contrast {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 16px;
+    margin: 10px 0 6px 8px;
+    padding: 14px 16px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+}
+
+.contrast strong {
+    font: 600 24px / 1.2 var(--ui-font);
+    font-variant-numeric: tabular-nums;
+}
+
+.kv.contrast-rules .v {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    font-family: var(--ui-font);
+    user-select: text;
+}
+
+.contrast-rules .v > span {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.contrast-rules .v .i {
+    align-self: center;
+}
+
+.contrast-rules .bad {
+    color: var(--ui-danger);
+}
+
+/* One strip from light to dark, each piece as wide as the next. */
+.shades {
+    display: grid;
+    grid-template-columns: repeat(11, minmax(0, 1fr));
+    overflow: hidden;
+    border-radius: var(--ui-radius);
+}
+
+.shades > button {
+    display: grid;
+    align-content: end;
+    gap: 2px;
+    height: 76px;
+    padding: 8px;
+    border: 0;
+    font: 11px / 1.3 var(--ui-mono);
+    text-align: left;
+    cursor: copy;
+}
+
+.shades b {
+    font: 600 var(--ui-size-sm) / 1.3 var(--ui-font);
+}
+
+/* The dot marks the colour that was typed. */
+.shades > .own b::after {
+    content: ' ●';
+}
+
+.shades > button:focus-visible {
+    outline-offset: -4px;
+}
+
+/* ---- cURL ---- */
+
+.notes {
+    flex: none;
+    max-height: 40%;
+    overflow: auto;
+    padding: 8px var(--ui-pad);
+    border-top: 1px solid var(--ui-border);
+}
+
+.notes > .bar-note + .bar-note {
+    margin-top: 4px;
+}
+
 /* ---- Feedback ---- */
 
 .toast {
@@ -1483,6 +1689,14 @@ kbd {
 
 /* A tab beside code is often half a window wide: stack the panes. */
 @media (width <= 720px) {
+    .shades {
+        grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+    }
+
+    .shades > button {
+        height: 56px;
+    }
+
     .split {
         grid-template-columns: 1fr;
         grid-template-rows: 1fr 1fr;

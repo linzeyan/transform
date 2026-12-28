@@ -39,10 +39,13 @@ use wasm_bindgen::prelude::*;
 mod ascii;
 mod cert;
 mod cipher;
+mod colors;
 mod convert;
 mod cron;
+mod curl;
 mod diff;
 mod images;
+mod json_path;
 mod qr_draw;
 mod qr_read;
 mod qr_sheet;
@@ -52,7 +55,10 @@ pub use crate::ascii::{generate_ascii_art, list_ascii_fonts};
 pub use crate::cipher::{
     decrypt_bytes, decrypt_file, encrypt_age, encrypt_bytes, encrypt_file, generate_key_pair,
 };
+pub use crate::colors::{color_contrast, read_color};
 pub use crate::cron::{cron_runs, read_cron};
+pub use crate::curl::convert_curl;
+pub use crate::json_path::query_json;
 pub use crate::timestamp::{format_timestamp, read_timestamp, timestamp_formats};
 
 /// Wasm entry point that installs a panic hook so Rust panics appear in the browser console.

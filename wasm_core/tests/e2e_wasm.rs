@@ -9,16 +9,16 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen_test::*;
 
 use wasm_core::{
-    argon2_hash, argon2_verify, bcrypt_hash, bcrypt_verify, convert_image_file,
-    convert_image_format, convert_number_base, convert_tabular_format, convert_units, cron_runs,
-    decode_content, decode_content_bytes, decrypt_bytes, encode_content, encode_content_as,
-    encode_content_preview, encrypt_age, encrypt_bytes, format_timestamp, generate_ascii_art,
-    generate_insert_statements, generate_key_pair, generate_qr_code, generate_text_diff,
-    generate_unified_text_diff, generate_user_agents, generate_uuids, hash_content,
-    hash_content_bytes, html_to_markdown_text, inspect_certificates, ipv4_info, jwt_decode,
-    jwt_encode, list_ascii_fonts, markdown_to_html_text, random_number_sequences,
-    random_numeric_range_sequences, read_cron, read_timestamp, timestamp_formats, totp_token,
-    transform_format, url_decode, url_encode,
+    argon2_hash, argon2_verify, bcrypt_hash, bcrypt_verify, color_contrast, convert_curl,
+    convert_image_file, convert_image_format, convert_number_base, convert_tabular_format,
+    convert_units, cron_runs, decode_content, decode_content_bytes, decrypt_bytes, encode_content,
+    encode_content_as, encode_content_preview, encrypt_age, encrypt_bytes, format_timestamp,
+    generate_ascii_art, generate_insert_statements, generate_key_pair, generate_qr_code,
+    generate_text_diff, generate_unified_text_diff, generate_user_agents, generate_uuids,
+    hash_content, hash_content_bytes, html_to_markdown_text, inspect_certificates, ipv4_info,
+    jwt_decode, jwt_encode, list_ascii_fonts, markdown_to_html_text, query_json,
+    random_number_sequences, random_numeric_range_sequences, read_color, read_cron, read_timestamp,
+    timestamp_formats, totp_token, transform_format, url_decode, url_encode,
 };
 
 wasm_bindgen_test_configure!(run_in_browser);
@@ -1006,6 +1006,36 @@ fn diff_tool_handles_identical_texts() {
     assert_eq!(additions, 0);
     assert_eq!(deletions, 0);
     assert_eq!(unchanged, 2);
+}
+
+/// The functions of a path are registered as the program starts, which wasm does its own way.
+#[wasm_bindgen_test]
+fn json_path_functions_are_there_in_wasm() {
+    let json =
+        r#"[{"id": 1, "name": "Ada", "tags": ["a", "b"]}, {"id": 2, "name": "Linus", "tags": []}]"#;
+    for (path, expected) in [
+        ("$[?length(@.name) > 3].id", "[2]"),
+        ("$[?count(@.tags[*]) == 2].id", "[1]"),
+        ("$[?match(@.name, 'A.a')].id", "[1]"),
+        ("$[?search(@.name, 'nu')].id", "[2]"),
+        ("$[?value(@.id) == 2].name", r#"["Linus"]"#),
+    ] {
+        let picked = js_to_json(query_json(json, path, false).expect("query"));
+        let text: JsonValue = serde_json::from_str(field(&picked, "text")).expect("a JSON answer");
+        assert_eq!(text.to_string(), expected, "{path}");
+    }
+}
+
+#[wasm_bindgen_test]
+fn colours_and_curl_reach_the_page() {
+    let reading = js_to_json(read_color("rebeccapurple").expect("read a colour"));
+    assert_eq!(field(&reading, "hex"), "#663399");
+    assert_eq!(reading["notations"][0][1], "#663399");
+    assert_eq!(color_contrast("#000", "#fff").expect("contrast"), 21.0);
+
+    let converted = js_to_json(convert_curl("curl https://a.test/ -k", "swift").expect("convert"));
+    assert!(field(&converted, "code").contains("URLRequest"));
+    assert_eq!(converted["notes"].as_array().map(Vec::len), Some(1));
 }
 
 /// Test that the image converter workspace includes range input controls for quality/compression.

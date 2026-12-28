@@ -85,6 +85,10 @@ import initWasm, {
     generate_unified_text_diff,
     parse_qr_codes,
     list_ascii_fonts,
+    query_json,
+    read_color,
+    color_contrast,
+    convert_curl,
 } from './pkg/wasm_core.js';
 import { lang, say, source, t, translatePage } from './i18n.js';
 
@@ -567,7 +571,7 @@ const toolGroups = [
             {
                 id: 'converter-image',
                 label: t('Image Converter'),
-                description: t('JPG, PNG, WebP and AVIF, keeping transparency'),
+                description: t('JPG, PNG, WebP and AVIF, keeping transparency; SVG too'),
             },
             {
                 id: 'converter-html-md',
@@ -598,6 +602,18 @@ const toolGroups = [
                 id: 'converter-diff',
                 label: t('Text Diff'),
                 description: t('Two texts side by side, the changed words marked'),
+            },
+            {
+                id: 'converter-color',
+                label: t('Colour'),
+                description: t(
+                    'HEX, rgb(), hsl(), oklch(), color() and the rest, with contrast and shades'
+                ),
+            },
+            {
+                id: 'converter-curl',
+                label: t('cURL to Code'),
+                description: t('A curl command as code in JavaScript, Python, Go and six more'),
             },
         ],
     },
@@ -670,6 +686,18 @@ const toolGroups = [
         name: t('Inspect'),
         tools: [
             {
+                id: 'regex',
+                label: t('Regex'),
+                description: t(
+                    'Test a JavaScript regular expression: its matches, groups and replacements'
+                ),
+            },
+            {
+                id: 'json-path',
+                label: 'JSON Path',
+                description: t('Pick parts out of a JSON document with a path'),
+            },
+            {
                 id: 'fingerprint-browser',
                 label: t('Browser Fingerprint'),
                 description: t('What this browser tells every site without asking'),
@@ -712,6 +740,10 @@ const toolIcons = {
     'generator-ssh': 'remote',
     'fingerprint-browser': 'eye',
     preview: 'open-preview',
+    regex: 'regex',
+    'json-path': 'list-tree',
+    'converter-color': 'symbol-color',
+    'converter-curl': 'terminal',
 };
 
 const workspaceByTool = {
@@ -742,6 +774,10 @@ const workspaceByTool = {
     'generator-ssh': 'sshWorkspace',
     'fingerprint-browser': 'fingerprintWorkspace',
     preview: 'previewWorkspace',
+    regex: 'regexWorkspace',
+    'json-path': 'jsonPathWorkspace',
+    'converter-color': 'colorWorkspace',
+    'converter-curl': 'curlWorkspace',
     'security-ssl': 'certWorkspace',
 };
 
@@ -793,6 +829,10 @@ const implementedTools = new Set([
     'generator-ssh',
     'fingerprint-browser',
     'preview',
+    'regex',
+    'json-path',
+    'converter-color',
+    'converter-curl',
     'security-ssl',
 ]);
 
@@ -831,6 +871,10 @@ const workspaceIds = [
     'sshWorkspace',
     'fingerprintWorkspace',
     'previewWorkspace',
+    'regexWorkspace',
+    'jsonPathWorkspace',
+    'colorWorkspace',
+    'curlWorkspace',
     'certWorkspace',
 ];
 
@@ -938,8 +982,15 @@ const state = {
         fit: true,
         back: 'light',
         svg: null,
+        // The picture as text, with its xmlns; empty while it cannot be drawn.
+        source: '',
         timer: null,
     },
+    // `deadline` runs while the worker does.
+    regex: { mode: 'match', worker: null, deadline: null, timer: null },
+    jsonPath: { paths: false, timer: null },
+    colorTimer: null,
+    curlTimer: null,
     crypto: {
         direction: 'encrypt',
         inputMode: 'text',
@@ -1084,6 +1135,10 @@ const embedFields = {
     }),
     'security-ssl': () => ({ input: 'certInput' }),
     'generator-sql': () => ({ input: 'dataSchema' }),
+    regex: (text) => ({ input: regexLiteral(text) ? 'regexPattern' : 'regexText' }),
+    'json-path': () => ({ input: 'jsonPathInput' }),
+    'converter-color': () => ({ input: 'colorInput' }),
+    'converter-curl': () => ({ input: 'curlInput', output: 'curlOutput' }),
 };
 
 let replaceSlot = null;
@@ -1621,6 +1676,60 @@ function cacheElements() {
         'previewEmpty',
         'previewStage',
         'previewNote',
+        'previewPngWidth',
+        'previewSavePng',
+        'previewCopyUri',
+        'imageSvgWidthField',
+        'imageSvgWidth',
+        'regexPattern',
+        'regexFlags',
+        'regexMode',
+        'regexReplaceField',
+        'regexReplacement',
+        'regexText',
+        'regexTextMeta',
+        'regexMarks',
+        'regexSample',
+        'regexClear',
+        'regexTitle',
+        'regexMeta',
+        'regexActions',
+        'regexError',
+        'regexOutput',
+        'regexMatches',
+        'regexList',
+        'regexMore',
+        'regexHelp',
+        'jsonPath',
+        'jsonPathShow',
+        'jsonPathInput',
+        'jsonPathInputMeta',
+        'jsonPathSample',
+        'jsonPathClear',
+        'jsonPathMeta',
+        'jsonPathError',
+        'jsonPathOutput',
+        'jsonPathHelp',
+        'colorPicker',
+        'colorInput',
+        'colorError',
+        'colorNotations',
+        'colorClipped',
+        'colorBackPicker',
+        'colorBack',
+        'colorSwap',
+        'colorSample',
+        'colorRatio',
+        'colorRules',
+        'colorShades',
+        'curlLanguage',
+        'curlInput',
+        'curlSample',
+        'curlClear',
+        'curlError',
+        'curlEmpty',
+        'curlOutput',
+        'curlNotes',
     ]) {
         elements[id] = document.getElementById(id);
     }
@@ -2156,6 +2265,14 @@ function bindUI() {
         elements.previewStage.dataset.back = data.back;
     });
     new ResizeObserver(sizePreviewFrame).observe(elements.previewStage);
+    elements.previewSavePng.addEventListener('click', savePreviewPng);
+    elements.previewCopyUri.addEventListener('click', () =>
+        copyText(svgDataUri(state.preview.source))
+    );
+    bindRegex();
+    bindJsonPath();
+    bindColor();
+    bindCurl();
     elements.certInput?.addEventListener('input', scheduleCertInspector);
     elements.certSample?.addEventListener('click', () => {
         elements.certInput.value = sampleCertificateChain.trim();
@@ -3840,6 +3957,7 @@ function renderImageInputMeta() {
     const files = state.image.files || [];
     const converted = (state.image.batchResults || []).filter((item) => item?.result).length;
     elements.imageDrop?.classList.toggle('compact', files.length > 0);
+    elements.imageSvgWidthField.hidden = !files.some((file) => file.detectedFormat === 'svg');
     if (elements.imageConvert) {
         elements.imageConvert.disabled = !files.length;
         const label =
@@ -3854,7 +3972,7 @@ function renderImageInputMeta() {
     if (!elements.imageInputMeta) return;
     if (!files.length) {
         elements.imageInputMeta.textContent = t(
-            'JPG, PNG, WebP or AVIF · nothing leaves this page'
+            'JPG, PNG, WebP, AVIF or SVG · nothing leaves this page'
         );
         return;
     }
@@ -3878,8 +3996,15 @@ function renderImageOriginalPreview() {
     const hasFile = Boolean(state.image.fileBytes?.length);
     if (elements.imagePreviews) elements.imagePreviews.hidden = !hasFile;
     if (!hasFile || !elements.imageOriginalPreview) return;
-    const blob = new Blob([state.image.fileBytes], {
-        type: imageMimeFromFormat(state.image.detectedFormat) || 'application/octet-stream',
+    const { fileBytes, detectedFormat } = state.image;
+    let source = fileBytes;
+    try {
+        if (detectedFormat === 'svg') source = sizeSvg(new TextDecoder().decode(fileBytes)).source;
+    } catch {
+        // Convert says what is wrong with it.
+    }
+    const blob = new Blob([source], {
+        type: imageMimeFromFormat(detectedFormat) || 'application/octet-stream',
     });
     const url = URL.createObjectURL(blob);
     state.image.previewUrl = url;
@@ -3960,7 +4085,9 @@ function imageOptionFormat(format) {
     const detectedSource =
         normalizeImageExt(state.image.detectedFormat) ||
         normalizeImageExt(state.image.files?.[0]?.detectedFormat || '');
-    return normalized === 'original' ? detectedSource || 'png' : normalized;
+    // An SVG is converted from the picture drawn of it.
+    const own = detectedSource === 'svg' ? 'png' : detectedSource;
+    return normalized === 'original' ? own || 'png' : normalized;
 }
 
 function renderImageOptions(format) {
@@ -4057,14 +4184,25 @@ async function handleImageConvert() {
 }
 
 async function convertImage(file, target, optionsByFormat, watermark) {
-    const detected = detectImageFormat(file.bytes, file.name) || file.detectedFormat || 'png';
+    let detected = detectImageFormat(file.bytes, file.name) || file.detectedFormat || 'png';
+    let { bytes } = file;
+    if (detected === 'svg') {
+        try {
+            const width = Number(elements.imageSvgWidth.value);
+            const { blob } = await svgToPng(new TextDecoder().decode(bytes), width);
+            bytes = new Uint8Array(await blob.arrayBuffer());
+            detected = 'png';
+        } catch (err) {
+            return { error: say(err), result: null };
+        }
+    }
     // "original" means the source's format, which for a decoded AVIF is no longer `from`.
     const to = target === 'original' ? detected : target;
     const { background, ...rest } = optionsByFormat[to] || {};
     const options = background ? { ...rest, background: hexToRgb(background) } : rest;
     try {
         const avif = detected === 'avif';
-        const bytes = avif ? await decodeImageInBrowser(file.bytes, file.name) : file.bytes;
+        if (avif) bytes = await decodeImageInBrowser(bytes, file.name);
         const from = avif ? 'png' : detected;
         const image = convert_image_file(from, to, bytes, file.name, options, watermark);
         const { format, mime, width, height, downloadName } = image;
@@ -4117,6 +4255,8 @@ function normalizeImageExt(ext) {
             return 'webp';
         case 'avif':
             return 'avif';
+        case 'svg':
+            return 'svg';
         default:
             return '';
     }
@@ -4169,6 +4309,8 @@ function imageMimeFromFormat(format) {
             return 'image/webp';
         case 'avif':
             return 'image/avif';
+        case 'svg':
+            return 'image/svg+xml';
         default:
             return '';
     }
@@ -4200,6 +4342,10 @@ function activateGeneratorTool(toolId) {
     else if (isSshTool(toolId)) activateSshTool();
     else if (isDataTool(toolId)) activateDataTool();
     else if (isFingerprintTool(toolId)) activateFingerprintTool();
+    else if (toolId === 'regex') activateRegexTool();
+    else if (toolId === 'json-path') activateJsonPathTool();
+    else if (toolId === 'converter-color') activateColorTool();
+    else if (toolId === 'converter-curl') activateCurlTool();
     else return false;
     return true;
 }
@@ -4985,29 +5131,41 @@ function sizePreviewFrame() {
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 
-function drawPreviewPicture(text) {
+// The file as a picture: a root without xmlns gets one, which a page forgives and a file does not.
+function readSvg(text) {
+    const parse = (source) => new DOMParser().parseFromString(source, 'image/svg+xml');
     const added = ` xmlns="${svgNamespace}"`;
     let shown = text;
-    let page = new DOMParser().parseFromString(shown, 'image/svg+xml');
+    let page = parse(shown);
     const bare = page.documentElement.localName === 'svg' && !page.documentElement.namespaceURI;
     if (bare) {
         shown = text.replace(/<svg/i, (tag) => tag + added);
-        page = new DOMParser().parseFromString(shown, 'image/svg+xml');
+        page = parse(shown);
     }
     const broken = page.querySelector('parsererror');
-    if (broken) {
+    const error = broken
+        ? svgErrorText(broken.textContent, (line, column) => {
+              const at = bare ? shown.indexOf(added) : -1;
+              const before = shown.slice(0, Math.max(at, 0)).split('\n');
+              const moved = at >= 0 && line === before.length && column > before.at(-1).length;
+              return moved ? column - added.length : column;
+          })
+        : '';
+    return { page, root: page.documentElement, shown, error, xmlns: bare ? added.trim() : '' };
+}
+
+function drawPreviewPicture(text) {
+    const { page, root, shown, error, xmlns } = readSvg(text);
+    state.preview.source = error ? '' : shown;
+    elements.previewSavePng.disabled = Boolean(error);
+    elements.previewCopyUri.disabled = Boolean(error);
+    if (error) {
         // The last picture that could be drawn stays under the reason.
-        elements.previewError.textContent = svgErrorText(broken.textContent, (line, column) => {
-            const at = bare ? shown.indexOf(added) : -1;
-            const before = shown.slice(0, Math.max(at, 0)).split('\n');
-            const moved = at >= 0 && line === before.length && column > before.at(-1).length;
-            return moved ? column - added.length : column;
-        });
+        elements.previewError.textContent = error;
         elements.previewError.hidden = false;
         elements.previewStage.hidden = !elements.previewStage.querySelector('img');
         return;
     }
-    const root = page.documentElement;
     const url = URL.createObjectURL(new Blob([shown], { type: 'image/svg+xml' }));
     const img = new Image();
     img.alt = t('Preview');
@@ -5016,8 +5174,12 @@ function drawPreviewPicture(text) {
     img.addEventListener('load', release);
     img.addEventListener('error', release);
     elements.previewStage.replaceChildren(img);
+    const last = state.preview.svg?.natural.width;
     state.preview.svg = readSvgSize(root);
     sizePreviewPicture();
+    // A width typed in stays while the picture keeps its size.
+    const { natural } = state.preview.svg;
+    if (natural.width !== last) elements.previewPngWidth.value = Math.round(natural.width);
     const { width, height, viewBox } = state.preview.svg;
     elements.previewMeta.textContent = [
         width && height ? `${width} × ${height}` : t('no size of its own'),
@@ -5025,11 +5187,9 @@ function drawPreviewPicture(text) {
     ]
         .filter(Boolean)
         .join(' · ');
-    if (bare) {
+    if (xmlns) {
         showPreviewNote(
-            t('Has no xmlns, which a page forgives and a file does not: add {xmlns}', {
-                xmlns: added.trim(),
-            })
+            t('Has no xmlns, which a page forgives and a file does not: add {xmlns}', { xmlns })
         );
     } else if (
         page.querySelector('script') ||
@@ -5050,7 +5210,63 @@ function readSvgSize(root) {
             ?.trim()
             .replace(/[\s,]+/g, ' ') ?? '';
     const box = viewBox.split(' ').map(Number);
-    return { width: pixels('width'), height: pixels('height'), viewBox, box };
+    const [width, height] = [pixels('width'), pixels('height')];
+    const ratio = box[2] && box[3] ? box[3] / box[2] : width && height ? height / width : 0.5;
+    const drawn = width || (height ? height / ratio : box[2] || 300);
+    const natural = { width: drawn, height: height || drawn * ratio };
+    return { width, height, viewBox, box, natural };
+}
+
+// In ASCII and without quotes, so it fits between double ones in CSS and HTML alike.
+function svgDataUri(text) {
+    const encoded = text.trim().replace(/[^ -~]|[%#&<>"{}|\\^`]/gu, encodeURIComponent);
+    return `data:image/svg+xml,${encoded}`;
+}
+
+/** The file drawn `width` pixels wide, or as large as it asks to be. */
+function sizeSvg(text, wanted) {
+    const { root, error } = readSvg(text);
+    if (error) throw new Error(error);
+    const { natural } = readSvgSize(root);
+    const width = Math.max(1, Math.round(wanted || natural.width));
+    const height = Math.max(1, Math.round((width * natural.height) / natural.width));
+    if (!root.hasAttribute('viewBox')) {
+        root.setAttribute('viewBox', `0 0 ${natural.width} ${natural.height}`);
+    }
+    for (const [side, pixels] of Object.entries({ width, height })) {
+        root.style.removeProperty(side);
+        root.setAttribute(side, pixels);
+    }
+    return { source: new XMLSerializer().serializeToString(root), width, height };
+}
+
+async function svgToPng(text, wanted) {
+    const { source, width, height } = sizeSvg(text, wanted);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = () => reject(new Error(t("This browser can't draw this SVG")));
+        img.src = svgDataUri(source);
+    });
+    canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error(t("This browser can't draw a picture this large"));
+    return { blob, width: canvas.width, height: canvas.height };
+}
+
+async function savePreviewPng() {
+    elements.previewError.hidden = true;
+    try {
+        const width = Number(elements.previewPngWidth.value);
+        const png = await svgToPng(state.preview.source, width);
+        await saveFile(png.blob, `picture-${png.width}x${png.height}.png`);
+    } catch (err) {
+        elements.previewError.textContent = err.message;
+        elements.previewError.hidden = false;
+    }
 }
 
 // Actual size is what the file asks for; without a width it is the viewBox's.
@@ -5071,6 +5287,634 @@ function svgErrorText(text, columnOf) {
         column: columnOf(Number(match[1]), Number(match[2])),
         reason: say(match[3].replace(/\s*Below is a rendering.*$/, '')),
     });
+}
+
+// Regex: the pattern runs in a worker, which can be stopped when it never ends.
+const regexRowLimit = 500;
+const regexMarkLimit = 10_000;
+const regexMarkedText = 1_000_000;
+const regexSeconds = 2;
+const regexSample = {
+    pattern: String.raw`(?<year>\d{4})-(?<month>\d\d)-(?<day>\d\d)`,
+    replacement: '$<day>/$<month>/$<year>',
+    text: `2026-01-15 v1.0.0  first release
+2026-03-02 v1.1.0  dark mode, faster search
+2026-07-29 v2.0.0  new sync, see notes from 2026-07-01
+unreleased         keyboard shortcuts`,
+};
+
+// Sent to the worker as text, so it can use nothing else of this file.
+function regexWorker() {
+    self.onmessage = ({ data }) => {
+        const { pattern, flags, text, replacement, rowLimit, markLimit } = data;
+        const every = flags.replace('g', '') + 'g';
+        const plain = new RegExp(pattern, every);
+        let regex = rowLimit ? new RegExp(pattern, `${every}d`) : plain;
+        const rows = [];
+        const marks = [];
+        let count = 0;
+        let line = 1;
+        let lineStart = 0;
+        let lineEnd = text.indexOf('\n');
+        for (let match = regex.exec(text); match; match = regex.exec(text)) {
+            const start = match.index;
+            const end = start + match[0].length;
+            count += 1;
+            if (count <= markLimit) marks.push(start, end);
+            if (count <= rowLimit) {
+                while (lineEnd >= 0 && lineEnd < start) {
+                    line += 1;
+                    lineStart = lineEnd + 1;
+                    lineEnd = text.indexOf('\n', lineStart);
+                }
+                const groups = match.indices.slice(1);
+                rows.push({ start, end, line, column: start - lineStart + 1, groups });
+            }
+            if (!flags.includes('g')) break;
+            if (start === end) {
+                const wide = /[uv]/.test(flags) && text.codePointAt(end) > 0xffff;
+                regex.lastIndex += wide ? 2 : 1;
+            }
+            // Where the groups are costs more than the match, and only the rows show it.
+            if (count === rowLimit) {
+                plain.lastIndex = regex.lastIndex;
+                regex = plain;
+            }
+        }
+        const result =
+            replacement === null ? null : text.replace(new RegExp(pattern, flags), replacement);
+        self.postMessage({ count, rows, marks, result });
+    };
+}
+
+function bindRegex() {
+    const { regex } = state;
+    elements.regexPattern.addEventListener('input', (event) => {
+        // `/…/gi` from a source file is taken apart; one being typed is left alone.
+        const typed = /^(insertText|insertComposition|delete)/.test(event.inputType ?? '');
+        const literal = !typed && regexLiteral(elements.regexPattern.value);
+        if (literal) {
+            elements.regexPattern.value = literal.pattern;
+            setRegexFlags(literal.flags);
+        }
+        runRegex();
+    });
+    elements.regexFlags.addEventListener('click', (event) => {
+        const flag = event.target.closest('button')?.dataset.flag;
+        if (!flag) return;
+        const flags = regexFlags();
+        const on = !flags.includes(flag);
+        // u and v are two readings of the same pattern.
+        const other = { u: 'v', v: 'u' }[flag];
+        setRegexFlags(on ? flags.replace(other, '') + flag : flags.replace(flag, ''));
+        runRegex();
+    });
+    bindChoice(elements.regexMode, ({ mode }) => {
+        regex.mode = mode;
+        elements.regexReplaceField.hidden = mode !== 'replace';
+        runRegex();
+        if (mode === 'replace') elements.regexReplacement.focus();
+    });
+    elements.regexReplacement.addEventListener('input', runRegex);
+    elements.regexText.addEventListener('input', () => {
+        clearTimeout(regex.timer);
+        regex.timer = setTimeout(runRegex, elements.regexText.value.length > 100_000 ? 200 : 0);
+    });
+    elements.regexText.addEventListener('scroll', () => {
+        elements.regexMarks.scrollTop = elements.regexText.scrollTop;
+        elements.regexMarks.scrollLeft = elements.regexText.scrollLeft;
+    });
+    bindFileDrop(elements.regexText, async ([file]) => {
+        elements.regexText.value = await file.text();
+        runRegex();
+    });
+    elements.regexSample.addEventListener('click', () => {
+        elements.regexPattern.value = regexSample.pattern;
+        elements.regexReplacement.value = regexSample.replacement;
+        elements.regexText.value = regexSample.text;
+        setRegexFlags('g');
+        runRegex();
+    });
+    elements.regexClear.addEventListener('click', () => {
+        elements.regexText.value = '';
+        runRegex();
+        elements.regexText.focus();
+    });
+    elements.regexList.addEventListener('click', (event) => {
+        const place = event.target.closest('[data-start]');
+        if (place) goToMatch(Number(place.dataset.start), Number(place.dataset.end));
+    });
+}
+
+function activateRegexTool() {
+    runRegex();
+    elements.regexPattern.focus();
+}
+
+function regexFlags() {
+    const pressed = elements.regexFlags.querySelectorAll('[aria-pressed="true"]');
+    return [...pressed].map((button) => button.dataset.flag).join('');
+}
+
+function setRegexFlags(flags) {
+    for (const button of elements.regexFlags.children) {
+        button.setAttribute('aria-pressed', String(flags.includes(button.dataset.flag)));
+    }
+}
+
+// `/…/gi` as it stands in source code; `/usr/bin/` is a path.
+function regexLiteral(text) {
+    const [, pattern, flags] = /^\s*\/(.+)\/([dgimsuvy]*)\s*$/s.exec(text) ?? [];
+    return pattern && (flags || /[\\^$*+?()[\]{}|]/.test(pattern)) ? { pattern, flags } : null;
+}
+
+function stopRegex() {
+    const { regex } = state;
+    clearTimeout(regex.deadline);
+    regex.deadline = null;
+    if (!regex.worker) return;
+    regex.worker.onmessage = null;
+    regex.worker.terminate();
+    regex.worker = null;
+}
+
+function startRegexWorker() {
+    const url = URL.createObjectURL(new Blob([`(${regexWorker})()`], { type: 'text/javascript' }));
+    const worker = new Worker(url);
+    worker.onmessage = ({ data }) => {
+        clearTimeout(state.regex.deadline);
+        state.regex.deadline = null;
+        showRegex(data);
+    };
+    worker.onerror = (event) => {
+        stopRegex();
+        showRegex({ error: t("Couldn't run it: {reason}", { reason: event.message ?? '' }) });
+    };
+    URL.revokeObjectURL(url);
+    return worker;
+}
+
+function runRegex() {
+    const { regex } = state;
+    clearTimeout(regex.timer);
+    // Still on an older question.
+    if (regex.deadline) stopRegex();
+    const pattern = elements.regexPattern.value;
+    const flags = regexFlags();
+    const text = elements.regexText.value;
+    wrapUnlessHuge(elements.regexText);
+    elements.regexTextMeta.textContent = text ? formatCount(text.length, 'character') : '';
+    try {
+        new RegExp(pattern, flags);
+    } catch (err) {
+        // Chrome: "Invalid regular expression: /(/g: Unterminated group".
+        const reason = err.message.split(': ').at(-1);
+        showRegex({ error: capitalize(say(reason)) });
+        return;
+    }
+    if (!pattern || !text) {
+        showRegex({});
+        return;
+    }
+    elements.regexError.hidden = true;
+    const replacing = regex.mode === 'replace';
+    const escapes = { n: '\n', t: '\t', r: '\r', '\\': '\\' };
+    const replacement = elements.regexReplacement.value.replace(
+        /\\([ntr\\])/g,
+        (_, name) => escapes[name]
+    );
+    regex.worker ??= startRegexWorker();
+    regex.deadline = setTimeout(() => {
+        stopRegex();
+        showRegex({
+            error: t(
+                'Stopped after {count} s: this pattern has too many ways to try on this text. A repeat inside a repeat, like (a+)+, does that.',
+                { count: regexSeconds }
+            ),
+        });
+    }, regexSeconds * 1000);
+    regex.worker.postMessage({
+        pattern,
+        flags,
+        text,
+        replacement: replacing ? replacement : null,
+        rowLimit: replacing ? 0 : regexRowLimit,
+        markLimit: text.length > regexMarkedText ? 0 : regexMarkLimit,
+    });
+}
+
+function showRegex({ error = '', count, rows = [], marks = [], result = null }) {
+    const replacing = state.regex.mode === 'replace';
+    markMatches(marks);
+    elements.regexTitle.textContent = replacing ? t('Result') : t('Matches');
+    elements.regexError.textContent = error;
+    elements.regexError.hidden = !error;
+    elements.regexMeta.textContent = count === undefined ? '' : matchCount(count);
+    elements.regexOutput.value = result ?? '';
+    elements.regexOutput.hidden = result === null;
+    elements.regexActions.hidden = !result;
+    elements.regexMatches.hidden = !rows.length;
+    elements.regexHelp.hidden = result !== null || rows.length > 0;
+    elements.regexMatches.scrollTop = 0;
+    const marked = marks.length / 2;
+    elements.regexMore.textContent = [
+        rows.length < count &&
+            t('Only the first {count} are listed', { count: rows.length.toLocaleString(lang) }),
+        marked < count &&
+            (marked
+                ? t('only the first {count} are marked', { count: marked.toLocaleString(lang) })
+                : t('none are marked in a text this long')),
+    ]
+        .filter(Boolean)
+        .join(' · ');
+    elements.regexMore.hidden = !elements.regexMore.textContent;
+    const text = elements.regexText.value;
+    const names = groupNames(elements.regexPattern.value, regexFlags().includes('v'));
+    const value = ([start, end]) =>
+        start === end ? `<span class="more">${t('empty')}</span>` : clipped(text.slice(start, end));
+    const copy = (label, [start, end]) =>
+        `<button class="icon-btn" type="button" title="${escapeAttr(t('Copy {name}', { name: label }))}" data-copy-text="${escapeAttr(text.slice(start, end))}"><svg class="i"><use href="#i-copy" /></svg></button>`;
+    elements.regexList.innerHTML = rows
+        .map(({ start, end, line, column, groups }) => {
+            const place = `${line}:${column}`;
+            const title = escapeAttr(t('Go to line {line}, column {column}', { line, column }));
+            const own = `<li><button class="k" type="button" data-start="${start}" data-end="${end}" title="${title}">${place}</button><span class="v">${value([start, end])}</span>${copy(place, [start, end])}</li>`;
+            const parts = groups.map((group, index) => {
+                const name = names[index] ?? `$${index + 1}`;
+                const shown = group
+                    ? value(group)
+                    : `<span class="more">${t('not part of this match')}</span>`;
+                return `<li class="part"><span class="k">${escapeHTML(name)}</span><span class="v">${shown}</span>${group ? copy(name, group) : ''}</li>`;
+            });
+            return own + parts.join('');
+        })
+        .join('');
+}
+
+function matchCount(count) {
+    if (!count) return t('No matches');
+    return count === 1
+        ? t('{count} match', { count })
+        : t('{count} matches', { count: count.toLocaleString(lang) });
+}
+
+/** The start of a long value, as HTML, with how much more there is. */
+function clipped(text) {
+    const rest = text.length - kvPreviewLimit;
+    if (rest <= 0) return escapeHTML(text);
+    return `${escapeHTML(text.slice(0, kvPreviewLimit))}<span class="more">${t('… {count} more characters', { count: rest.toLocaleString(lang) })}</span>`;
+}
+
+/** The name of each group in the order they open, undefined for one that has none. */
+function groupNames(pattern, nested) {
+    const names = [];
+    let classes = 0;
+    for (const [token, name] of pattern.matchAll(/\\.|\(\?<([^=!>][^>]*)>|\((?!\?)|[[\]]/gs)) {
+        if (token === '[') classes = nested ? classes + 1 : 1;
+        else if (token === ']') classes = Math.max(0, classes - 1);
+        else if (token[0] === '(' && !classes) names.push(name);
+    }
+    return names;
+}
+
+// A textarea has no ranges to paint, so they are painted on a copy of its text behind it.
+function markMatches(marks) {
+    if (!CSS.highlights) return;
+    const layer = elements.regexMarks;
+    if (marks.length) {
+        replaceText(layer, `${elements.regexText.value}\n`);
+        layer.classList.toggle('one-line', elements.regexText.classList.contains('one-line'));
+        layer.scrollTop = elements.regexText.scrollTop;
+        layer.scrollLeft = elements.regexText.scrollLeft;
+    } else if (elements.regexText.value.length > regexMarkedText) layer.textContent = '';
+    const odd = new Highlight();
+    const even = new Highlight();
+    const place = placesIn(layer);
+    for (let i = 0; i < marks.length; i += 2) {
+        const [startContainer, startOffset] = place(marks[i]);
+        const [endContainer, endOffset] = place(marks[i + 1]);
+        const range = new StaticRange({ startContainer, startOffset, endContainer, endOffset });
+        (i % 4 ? even : odd).add(range);
+    }
+    CSS.highlights.set('match-odd', odd);
+    CSS.highlights.set('match-even', even);
+}
+
+/** Finds the text node of a place in the layer's text, and where in it, for places in order. */
+function placesIn(layer) {
+    let node = layer.firstChild;
+    let before = 0;
+    return (at) => {
+        while (at - before > node.length) {
+            before += node.length;
+            node = node.nextSibling;
+        }
+        return [node, at - before];
+    };
+}
+
+/** Only what differs: a browser lays all of a new text out again, but not all of an edited one. */
+function replaceText(layer, text) {
+    const old = layer.textContent;
+    const most = Math.min(old.length, text.length);
+    let start = 0;
+    while (start < most && old[start] === text[start]) start += 1;
+    let tail = 0;
+    while (tail < most - start && old.at(-1 - tail) === text.at(-1 - tail)) tail += 1;
+    const removed = old.length - start - tail;
+    const added = text.slice(start, text.length - tail);
+    if (!removed && !added) return;
+    const [node, at] = old ? placesIn(layer)(start) : [];
+    if (node?.length >= at + removed && added.length < 500) node.replaceData(at, removed, added);
+    else layer.replaceChildren(...text.match(/[^]{1,500}(?:\s|$)|[^]{1,500}/gu));
+}
+
+function goToMatch(start, end) {
+    const field = elements.regexText;
+    const layer = elements.regexMarks;
+    const marked = layer.textContent.length > end;
+    if (marked) {
+        const place = placesIn(layer);
+        const range = new Range();
+        range.setStart(...place(start));
+        range.setEnd(...place(end));
+        const { top } = range.getBoundingClientRect();
+        const box = field.getBoundingClientRect();
+        if (top < box.top || top > box.bottom - 24) {
+            field.scrollTop += top - box.top - box.height / 3;
+        }
+    }
+    field.focus({ preventScroll: marked });
+    field.setSelectionRange(start, end);
+}
+
+// JSON Path
+const jsonPathSample = {
+    path: '$.store.book[?@.price < 10].title',
+    json: {
+        store: {
+            book: [
+                { title: 'Sayings of the Century', author: 'Nigel Rees', price: 8.95 },
+                { title: 'Sword of Honour', author: 'Evelyn Waugh', price: 12.99 },
+                {
+                    title: 'Moby Dick',
+                    author: 'Herman Melville',
+                    isbn: '0-553-21311-3',
+                    price: 8.99,
+                },
+            ],
+            bicycle: { colour: 'red', price: 399 },
+        },
+    },
+};
+
+function bindJsonPath() {
+    const { jsonPath } = state;
+    elements.jsonPath.addEventListener('input', () => {
+        clearTimeout(jsonPath.timer);
+        jsonPath.timer = setTimeout(runJsonPath, 100);
+    });
+    elements.jsonPathInput.addEventListener('input', () => {
+        clearTimeout(jsonPath.timer);
+        jsonPath.timer = setTimeout(runJsonPath, 200);
+    });
+    bindChoice(elements.jsonPathShow, ({ show }) => {
+        jsonPath.paths = show === 'paths';
+        runJsonPath();
+    });
+    bindFileDrop(elements.jsonPathInput, async ([file]) => {
+        elements.jsonPathInput.value = await file.text();
+        runJsonPath();
+    });
+    elements.jsonPathSample.addEventListener('click', () => {
+        elements.jsonPath.value = jsonPathSample.path;
+        elements.jsonPathInput.value = JSON.stringify(jsonPathSample.json, null, 2);
+        runJsonPath();
+        elements.jsonPath.focus();
+    });
+    elements.jsonPathClear.addEventListener('click', () => {
+        elements.jsonPathInput.value = '';
+        runJsonPath();
+        elements.jsonPathInput.focus();
+    });
+}
+
+function activateJsonPathTool() {
+    runJsonPath();
+    elements[elements.jsonPathInput.value ? 'jsonPath' : 'jsonPathInput'].focus();
+}
+
+function runJsonPath() {
+    if (!state.wasmReady) return;
+    clearTimeout(state.jsonPath.timer);
+    const json = elements.jsonPathInput.value;
+    const path = elements.jsonPath.value;
+    elements.jsonPathInputMeta.textContent = json ? formatBytes(utf8ToBytes(json).length) : '';
+    let picked = null;
+    let error = '';
+    if (json.trim() && path.trim()) {
+        try {
+            picked = query_json(json, path, state.jsonPath.paths);
+        } catch (err) {
+            // Only what is wrong with the document says a line.
+            const reason = say(err);
+            const inJson = / at line \d+ column \d+$/.test(String(err));
+            error = inJson ? t('In the JSON: {reason}', { reason }) : reason;
+        }
+    }
+    elements.jsonPathError.textContent = error;
+    elements.jsonPathError.hidden = !error;
+    elements.jsonPathOutput.value = picked?.text ?? '';
+    elements.jsonPathOutput.hidden = !picked?.count;
+    elements.jsonPathHelp.hidden = Boolean(picked?.count);
+    elements.jsonPathMeta.textContent = !picked
+        ? ''
+        : picked.shown < picked.count
+          ? t('the first {shown} of {count} matches', {
+                shown: picked.shown.toLocaleString(lang),
+                count: picked.count.toLocaleString(lang),
+            })
+          : matchCount(picked.count);
+}
+
+// Colour
+const contrastRules = [
+    [
+        t('Text'),
+        [
+            ['AA', 4.5],
+            ['AAA', 7],
+        ],
+    ],
+    [
+        t('Large text'),
+        [
+            ['AA', 3],
+            ['AAA', 4.5],
+        ],
+        t('24 px, or 18.7 px bold'),
+    ],
+    [t('Icons and borders'), [['AA', 3]]],
+];
+
+function bindColor() {
+    elements.colorInput.addEventListener('input', runColor);
+    elements.colorBack.addEventListener('input', runColor);
+    elements.colorPicker.addEventListener('input', () => {
+        elements.colorInput.value = elements.colorPicker.value;
+        runColor();
+    });
+    elements.colorBackPicker.addEventListener('input', () => {
+        elements.colorBack.value = elements.colorBackPicker.value;
+        runColor();
+    });
+    elements.colorSwap.addEventListener('click', () => {
+        const { colorInput, colorBack } = elements;
+        [colorInput.value, colorBack.value] = [colorBack.value, colorInput.value];
+        runColor();
+    });
+}
+
+function activateColorTool() {
+    runColor();
+    elements.colorInput.focus();
+}
+
+function runColor() {
+    if (!state.wasmReady) return;
+    clearTimeout(state.colorTimer);
+    const read = (input) => {
+        let reading = null;
+        let error = '';
+        try {
+            reading = read_color(input.value);
+        } catch (err) {
+            error = say(err);
+        }
+        input.setAttribute('aria-invalid', String(Boolean(error && input.value.trim())));
+        return { reading, error };
+    };
+    const { reading, error } = read(elements.colorInput);
+    const back = read(elements.colorBack).reading;
+    if (!reading) {
+        // A colour half typed is not one yet: what the last one showed stays for that long.
+        state.colorTimer = setTimeout(() => {
+            elements.colorError.textContent = error;
+            elements.colorError.hidden = !elements.colorInput.value.trim();
+        }, 600);
+        return;
+    }
+    elements.colorError.hidden = true;
+    elements.colorPicker.value = reading.hex;
+    elements.colorClipped.hidden = !reading.clipped;
+    elements.colorNotations.innerHTML = reading.notations
+        .map(([name, text]) => renderKvRow(name, text))
+        .join('');
+    renderShades(reading.shades);
+    if (back) renderContrast(reading, back);
+}
+
+function renderContrast(reading, back) {
+    const [[, text]] = reading.notations;
+    const [[, behind]] = back.notations;
+    const ratio = color_contrast(text, behind);
+    elements.colorBackPicker.value = back.hex;
+    elements.colorSample.style.color = text;
+    elements.colorSample.style.background = behind;
+    // Rounded down: 4.499 is not the 4.5 a rule asks for.
+    elements.colorRatio.textContent = `${(Math.floor(ratio * 100) / 100).toFixed(2)} : 1`;
+    elements.colorRules.innerHTML = contrastRules
+        .map(([name, levels, note]) => {
+            const answers = levels.map(([level, least]) => {
+                const passes = ratio >= least;
+                const words = passes
+                    ? t('{level} passes', { level })
+                    : t('{level} fails', { level });
+                return `<span class="${passes ? 'ok' : 'bad'}" title="${least} : 1"><svg class="i" aria-hidden="true"><use href="#i-${passes ? 'check' : 'clear'}" /></svg>${words}</span>`;
+            });
+            const sub = note ? `<small>${note}</small>` : '';
+            return `<li><span class="k">${name}${sub}</span><span class="v">${answers.join('')}</span></li>`;
+        })
+        .join('');
+}
+
+function renderShades(shades) {
+    elements.colorShades.replaceChildren(
+        ...shades.map(({ step, hex, own }) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.copyText = hex;
+            button.title = own ? t('The colour itself') : t('Copy {name}', { name: hex });
+            button.classList.toggle('own', own);
+            button.style.background = hex;
+            button.style.color =
+                color_contrast('#fff', hex) > color_contrast('#000', hex) ? '#fff' : '#000';
+            const name = document.createElement('b');
+            name.textContent = step;
+            button.append(name, hex);
+            return button;
+        })
+    );
+}
+
+// cURL to Code
+const curlSample = `curl https://api.example.com/v1/users?notify=true \\
+  -H 'Authorization: Bearer 3f9a1c' \\
+  -H 'Content-Type: application/json' \\
+  -d '{"name": "Ada", "roles": ["admin", "editor"]}'`;
+
+function bindCurl() {
+    elements.curlInput.addEventListener('input', () => {
+        clearTimeout(state.curlTimer);
+        state.curlTimer = setTimeout(runCurl, elements.curlInput.value.length > 100_000 ? 200 : 0);
+    });
+    elements.curlLanguage.addEventListener('change', runCurl);
+    bindFileDrop(elements.curlInput, async ([file]) => {
+        elements.curlInput.value = await file.text();
+        runCurl();
+    });
+    elements.curlSample.addEventListener('click', () => {
+        elements.curlInput.value = curlSample;
+        runCurl();
+    });
+    elements.curlClear.addEventListener('click', () => {
+        elements.curlInput.value = '';
+        runCurl();
+        elements.curlInput.focus();
+    });
+}
+
+function activateCurlTool() {
+    runCurl();
+    elements.curlInput.focus();
+}
+
+function runCurl() {
+    if (!state.wasmReady) return;
+    clearTimeout(state.curlTimer);
+    const command = elements.curlInput.value;
+    wrapUnlessHuge(elements.curlInput);
+    let converted = { code: '', notes: [] };
+    let error = '';
+    if (command.trim()) {
+        try {
+            converted = convert_curl(command, elements.curlLanguage.value);
+        } catch (err) {
+            error = say(err);
+        }
+    }
+    elements.curlError.textContent = error;
+    elements.curlError.hidden = !error;
+    elements.curlEmpty.hidden = Boolean(converted.code);
+    elements.curlOutput.hidden = !converted.code;
+    elements.curlOutput.value = converted.code;
+    elements.curlNotes.hidden = !converted.notes.length;
+    elements.curlNotes.innerHTML = converted.notes
+        .map(
+            (note) =>
+                `<p class="bar-note"><svg class="i" aria-hidden="true"><use href="#i-alert" /></svg><span>${escapeHTML(say(note))}</span></p>`
+        )
+        .join('');
 }
 
 // SSL Inspector: parse PEM certificates as they are pasted, one block of fields per certificate.

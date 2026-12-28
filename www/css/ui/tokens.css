@@ -54,6 +54,8 @@
     --ui-diff-add-word: color-mix(in srgb, var(--ui-success) 40%, transparent);
     --ui-diff-del-word: color-mix(in srgb, var(--ui-danger) 40%, transparent);
     --ui-diff-fill: var(--ui-border);
+    --ui-match: color-mix(in srgb, var(--ui-accent) 38%, transparent);
+    --ui-match-next: color-mix(in srgb, var(--ui-warning) 38%, transparent);
 
     color-scheme: dark;
 }

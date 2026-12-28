@@ -95,7 +95,8 @@ if (open.some(({ name }) => !['body', 'html'].includes(name))) {
 const spoken = new Set();
 const constants = new Set();
 for (const name of readdirSync(new URL('wasm_core/src/', root), { recursive: true })) {
-    if (!name.endsWith('.rs') || /tests?\.rs$/.test(name) || name === 'cron/zh.rs') continue;
+    // zh.rs is Chinese already, and code.rs is code in other languages.
+    if (!name.endsWith('.rs') || /(?:tests?|cron\/zh|curl\/code)\.rs$/.test(name)) continue;
     const [code] = read(`wasm_core/src/${name}`).split(/#\[cfg\(test\)\]\s*mod \w+ \{/);
     for (const { 1: raw, 2: text, index } of code.matchAll(
         /\/\/.*|r(#*)"[\s\S]*?"\1|'(?:\\u\{[^}]*\}|\\.|[^'\\])'|"((?:[^"\\]|\\[\s\S])*)"/g

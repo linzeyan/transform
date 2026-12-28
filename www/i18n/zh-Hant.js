@@ -7,7 +7,8 @@ const tools = {
     'JSON, YAML, TOML, XML, Go, Protobuf, GraphQL and more, either way':
         'JSON、YAML、TOML、XML、Go、Protobuf、GraphQL 等格式互轉',
     'Image Converter': '圖片轉換',
-    'JPG, PNG, WebP and AVIF, keeping transparency': 'JPG、PNG、WebP、AVIF 互轉，保留透明',
+    'JPG, PNG, WebP and AVIF, keeping transparency; SVG too':
+        'JPG、PNG、WebP、AVIF 互轉，保留透明，也能讀 SVG',
     'Markdown to HTML and back': 'Markdown 與 HTML 互轉',
     'Number Bases': '進位轉換',
     'Binary, octal, decimal and hex': '二、八、十、十六進位',
@@ -19,6 +20,15 @@ const tools = {
     'IPv4 and IPv6 addresses, CIDR blocks and ranges': 'IPv4 與 IPv6 的位址、CIDR 網段與範圍',
     'Text Diff': '文字比對',
     'Two texts side by side, the changed words marked': '兩段文字並排比對，標出改動的字詞',
+    'HEX, rgb(), hsl(), oklch(), color() and the rest, with contrast and shades':
+        'HEX、rgb()、hsl()、oklch()、color() 等寫法，還有對比度和深淺色階',
+    'cURL to Code': 'cURL 轉程式碼',
+    'A curl command as code in JavaScript, Python, Go and six more':
+        '把 curl 指令寫成 JavaScript、Python、Go 等九種語言的程式碼',
+    Regex: '正規表示式',
+    'Test a JavaScript regular expression: its matches, groups and replacements':
+        '測試 JavaScript 正規表示式：比對結果、群組與取代',
+    'Pick parts out of a JSON document with a path': '用路徑從 JSON 取出需要的部分',
     'Base Encoders': 'Base 編碼',
     'Base16, Base32, Base64, Base85 and Base91, from text or a file':
         '把文字或檔案編成 Base16、Base32、Base64、Base85、Base91',
@@ -225,8 +235,13 @@ const image = {
     'Unknown format': '未知的格式',
     "Couldn't decode {name}: this browser can't read it as AVIF":
         '無法解碼 {name}：這個瀏覽器無法把它當成 AVIF 讀取',
-    'JPG, PNG, WebP or AVIF · nothing leaves this page':
-        'JPG、PNG、WebP 或 AVIF · 內容不會離開這個頁面',
+    'JPG, PNG, WebP, AVIF or SVG · nothing leaves this page':
+        'JPG、PNG、WebP、AVIF 或 SVG · 內容不會離開這個頁面',
+    'SVG width': 'SVG 寬度',
+    'How many pixels wide an SVG is drawn; empty for its own size':
+        'SVG 要畫成幾像素寬；留空就用它自己的大小',
+    "This browser can't draw this SVG": '這個瀏覽器畫不出這個 SVG',
+    "This browser can't draw a picture this large": '這個瀏覽器畫不出這麼大的圖',
     '{name} · {size} — drop another to replace it': '{name} · {size}，拖入另一張可以取代',
     '{count} images · {size} — drop more to replace them':
         '{count} 張圖片 · {size}，拖入其他圖片可以取代',
@@ -712,6 +727,113 @@ const preview = {
     'Drawn as an image, so its scripts and linked files stay off':
         '以圖片方式顯示，所以不會執行指令碼，也不會載入外部檔案',
     'Line {line}, column {column}: {reason}': '第 {line} 行第 {column} 欄：{reason}',
+    'PNG width': 'PNG 寬度',
+    'Save PNG': '存成 PNG',
+    'Copy data URI': '複製 data URI',
+    'For a CSS url() in double quotes, or an HTML src':
+        '可放進 CSS 用雙引號括起來的 url()，或 HTML 的 src',
+};
+
+const regex = {
+    Flags: '旗標',
+    'g: every match, not only the first': 'g：找出每一個，不只第一個',
+    'i: capitals and small letters are the same': 'i：不分大小寫',
+    'm: ^ and $ also match at each line': 'm：^ 與 $ 也比對每一行的頭尾',
+    's: . also matches a line break': 's：. 也能比對換行',
+    'u: whole characters, and \\p{…}': 'u：以完整字元比對，並支援 \\p{…}',
+    'v: u, with set operations in [ ]': 'v：包含 u，[ ] 裡還能做集合運算',
+    'y: only where the last match ended': 'y：只從上一個結果的結尾接著比對',
+    'What to do': '要做什麼',
+    Match: '比對',
+    Replace: '取代',
+    'Replace with': '取代成',
+    '$1 and $<name> are groups, $& the whole match, $$ a dollar sign, \\n a line break':
+        '$1 與 $<name> 是群組，$& 是整段比對結果，$$ 是錢字號，\\n 是換行',
+    Sample: '範例',
+    'Type or paste the text to search, or drop a file': '輸入或貼上要比對的文字，也可以拖檔案進來',
+    Matches: '比對結果',
+    'as JavaScript reads it': '以 JavaScript 的規則為準',
+    'any character, a digit, a letter or digit or _, a space;':
+        '任一字元、數字、英數字或 _、空白，大寫的',
+    'are all the others': '則是相反',
+    'one of these characters, none of them': '其中一個字元、不是其中任何一個',
+    'any number of times, at least once, at most once': '任意次數、至少一次、最多一次',
+    'exactly three times, two to five times': '剛好三次、二到五次',
+    'as few as possible instead of as many': '盡量少，而不是盡量多',
+    'a group to pick out, one that only holds things together':
+        '要取出的群組、只用來框住內容的群組',
+    'a group with a name;': '有名稱的群組，之後用',
+    'is the same text again': '比對同樣的文字',
+    'one or the other': '兩者之一',
+    'the start, the end, the edge of a word': '開頭、結尾、單字的邊界',
+    'followed by, not followed by': '後面接著、後面沒有接著',
+    'preceded by, not preceded by': '前面是、前面不是',
+    'the character itself': '這個字元本身',
+    'No matches': '沒有符合的',
+    '{count} match': '{count} 個符合',
+    '{count} matches': '{count} 個符合',
+    empty: '空的',
+    'not part of this match': '這次沒有比對到',
+    'Go to line {line}, column {column}': '跳到第 {line} 行第 {column} 欄',
+    'Only the first {count} are listed': '只列出前 {count} 個',
+    'only the first {count} are marked': '只標出前 {count} 個',
+    'none are marked in a text this long': '文字太長，不在文字裡標出',
+    "Couldn't run it: {reason}": '無法執行：{reason}',
+    'Stopped after {count} s: this pattern has too many ways to try on this text. A repeat inside a repeat, like (a+)+, does that.':
+        '跑了 {count} 秒還沒結束，已停止：這個寫法在這段文字上要嘗試的組合太多。重複裡面又有重複，例如 (a+)+，就會這樣。',
+};
+
+const jsonPath = {
+    Path: '路徑',
+    Show: '顯示',
+    Values: '值',
+    Paths: '路徑',
+    'Type or paste JSON, or drop a file': '輸入或貼上 JSON，也可以拖檔案進來',
+    'In the JSON: {reason}': 'JSON 有錯：{reason}',
+    'the first {shown} of {count} matches': '{count} 個符合，顯示前 {shown} 個',
+    'the whole document; a path starts here': '整份文件，路徑從這裡開始',
+    'a member, by its name': '指定名稱的成員',
+    'the first item of an array, the last one': '陣列的第一項、最後一項',
+    'items 1 and 2, every second item': '第 1、2 項（從 0 算起）、每隔一項',
+    'every member, every item': '每個成員、每一項',
+    every: '每一個',
+    ', however deep': '，不管在多深的地方',
+    'more than one at a time': '一次取好幾個',
+    'the items for which this is true;': '條件成立的項目，其中',
+    'is the item': '代表那一項',
+    'the items with an': '含有',
+    member: '成員的項目',
+    'and, or, not': '而且、或、不是',
+    'how long a text or an array is, how many a path picks': '文字或陣列的長度、一個路徑取到幾個',
+    'whether a pattern fits the whole text, or a part of it':
+        '樣式是否符合整段文字、是否符合其中一部分',
+};
+
+const color = {
+    'Pick a colour': '挑一個顏色',
+    Notations: '寫法',
+    'outside sRGB: the first four are the nearest': '超出 sRGB：前四種是最接近的顏色',
+    Contrast: '對比度',
+    On: '背景',
+    'Pick a background': '挑一個背景色',
+    'Swap the two colours': '兩色互換',
+    'The text looks like this on it': '文字放在這個背景上的樣子',
+    'Large text': '大字',
+    '24 px, or 18.7 px bold': '24 px，或 18.7 px 粗體',
+    'Icons and borders': '圖示與框線',
+    '{level} passes': '{level} 通過',
+    '{level} fails': '{level} 未達',
+    Shades: '深淺色階',
+    'click one to copy it': '點一下就複製',
+    'The colour itself': '就是這個顏色',
+};
+
+const curl = {
+    Command: '指令',
+    Code: '程式碼',
+    'The same request appears here as code': '同一個請求會以程式碼出現在這裡',
+    'Browsers copy one from the Network tab: Copy as cURL':
+        '瀏覽器的 Network 分頁可以「以 cURL 格式複製」',
 };
 
 const data = {
@@ -854,6 +976,10 @@ export const page = {
     ...generate,
     ...qr,
     ...preview,
+    ...regex,
+    ...jsonPath,
+    ...color,
+    ...curl,
     ...data,
     ...diff,
     ...fingerprint,
@@ -1102,6 +1228,41 @@ export const wasm = {
     'Expected JSON array or NDJSON, got {kind}': '需要 JSON 陣列或 NDJSON，現在是 {kind}',
     'JSON rows must be objects': 'JSON 的每一列都必須是物件',
     'Failed to encode nested value: {reason}': '無法編碼巢狀的值：{reason}',
+
+    // json_path.rs
+    'A path starts with $': '路徑要以 $ 開頭',
+    'The path stops making sense at column {column}': '路徑從第 {column} 欄開始看不懂',
+    'There is no function {name}: a path knows length, count, value, match and search':
+        '沒有 {name} 這個函式：路徑只能用 length、count、value、match 與 search',
+
+    // colors.rs
+    'Not a colour CSS can read': '不是 CSS 看得懂的顏色',
+
+    // curl.rs
+    'A quote is opened and never closed': '有引號開了卻沒有關',
+    'Paste a command that starts with curl': '請貼上以 curl 開頭的指令',
+    '{option} needs a value after it': '{option} 後面要接一個值',
+    'This command has no address': '這個指令沒有網址',
+    '{value} is not a number of seconds': '{value} 不是秒數',
+    'Only the first request is here': '這裡只有第一個請求',
+    'Only the first address is here': '這裡只有第一個網址',
+    '{variable} is copied as it is: the shell would have filled it in':
+        '{variable} 照原樣放進來：它的值要由 shell 填入',
+    'Accept-Encoding is left to the library, which unpacks the answer too':
+        'Accept-Encoding 交給函式庫處理，它也會解開壓縮的回應',
+    'Not in the code: {options}': '程式碼裡沒有：{options}',
+    'fetch sends no body with GET: this request needs another method or another library':
+        'fetch 的 GET 不能帶內容：請換方法或換函式庫',
+    'Net::HTTP does not follow redirects on its own': 'Net::HTTP 不會自動跟著重新導向',
+    '{library} always checks the certificate, so -k is not in the code':
+        '{library} 一定會檢查憑證，所以沒有寫入 -k',
+    '{library} writes the {name} header itself and refuses another':
+        '{library} 會自己寫 {name} 標頭，不接受指定',
+    '{library} adds a Content-Type of its own to this body':
+        '{library} 會自己替這份內容加上 Content-Type',
+    '{library} sends the part {name} as a file, to keep its type':
+        '{library} 要保留 {name} 這一段的型別，會把它當成檔案送出',
+    '{library} leaves out the type of the part {name}': '{library} 不會送出 {name} 這一段的型別',
 };
 
 const units = { week: '週', day: '天', hour: '小時', minute: '分鐘', second: '秒' };
@@ -1200,6 +1361,35 @@ export const composed = {
     'Namespace prefix {prefix} for {name} on {tag} is not defined':
         '<{tag}> 的 {name} 屬性用了沒宣告的命名空間 {prefix}',
     'error parsing attribute name': '屬性名稱的寫法不對',
+
+    // The browser's regular expressions, as Chrome and then Safari word it
+    'Unterminated group': '括號開了卻沒有關',
+    "Unmatched ')'": '多了一個「)」',
+    '\\ at end of pattern': '結尾的 \\ 後面少了字元',
+    'Unterminated character class': '「[」開了卻沒有關',
+    'Nothing to repeat': '這個重複前面沒有東西可以重複',
+    'numbers out of order in {} quantifier': '{} 裡的次數前後顛倒',
+    'Range out of order in character class': '[ ] 裡的範圍前後顛倒',
+    'Duplicate capture group name': '群組名稱重複',
+    'Invalid named capture referenced': '參照了不存在的群組名稱',
+    'Invalid named reference': '\\k 後面要接 <群組名稱>',
+    'Invalid capture group name': '群組名稱的寫法不對',
+    'Invalid property name': '沒有這個字元屬性',
+    'Invalid Unicode escape': 'Unicode 跳脫的寫法不對',
+    'Invalid escape': '這個字元不能跳脫',
+    'Lone quantifier brackets': '單獨的大括號或中括號要跳脫',
+    'Incomplete quantifier': '重複次數沒有寫完',
+    'Invalid group': '「(?」後面的寫法不對',
+    'Invalid character class': '[ ] 的寫法不對',
+    'Invalid quantifier': '這裡不能加重複次數',
+    'Invalid set operation in character class': '[ ] 裡的集合運算寫法不對',
+    'Invalid character in character class': '[ ] 裡的這個字元要跳脫',
+    'missing )': '括號開了卻沒有關',
+    'unmatched parentheses': '括號沒有成對',
+    'missing terminating ] for character class': '「[」開了卻沒有關',
+    'nothing to repeat': '這個重複前面沒有東西可以重複',
+    'range out of order in character class': '[ ] 裡的範圍前後顛倒',
+    'unrecognized character after (?': '「(?」後面的寫法不對',
 
     // chrono
     'input contains invalid characters': '有不符合樣式的字元',
