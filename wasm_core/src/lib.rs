@@ -7,18 +7,11 @@ use std::str::FromStr;
 use std::sync::OnceLock;
 
 use adler::Adler32;
-use aes_gcm::{
-    Aes256Gcm, Nonce as AesNonce,
-    aead::{AeadInPlace, KeyInit as AesKeyInit},
-};
 use argon2::{Algorithm as ArgonAlgorithm, Argon2, Version as ArgonVersion};
 use ascii85::{decode as ascii85_decode, encode as ascii85_encode};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
 use bcrypt::{hash_with_salt as bcrypt_hash_with_salt, verify as bcrypt_verify_fn};
-use chacha20poly1305::{
-    ChaCha20Poly1305, Nonce as ChaChaNonce, XChaCha20Poly1305, XNonce as XChaChaNonce,
-};
 use console_error_panic_hook::set_once as set_panic_hook;
 use crc::{CRC_32_ISCSI, CRC_64_ECMA_182, CRC_64_GO_ISO, Crc, Table};
 use data_encoding::{BASE32, BASE32_NOPAD, BASE32HEX, BASE32HEX_NOPAD};
@@ -36,13 +29,16 @@ use sha1::Sha1;
 use sha2::{Digest, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256};
 use sha3::{Sha3_224, Sha3_256, Sha3_384, Sha3_512};
 use ssh_key::private::{KeypairData, RsaKeypair};
-use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey, PublicKey, rand_core::OsRng};
+use ssh_key::{
+    Algorithm, EcdsaCurve, HashAlg, LineEnding, PrivateKey, PublicKey, rand_core::OsRng,
+};
 use uuid as uuid_crate;
 use uuid_crate::{Context, NoContext, Timestamp};
 use wasm_bindgen::prelude::*;
 
 mod ascii;
 mod cert;
+mod cipher;
 mod convert;
 mod cron;
 mod diff;
@@ -53,6 +49,9 @@ mod qr_sheet;
 mod timestamp;
 
 pub use crate::ascii::{generate_ascii_art, list_ascii_fonts};
+pub use crate::cipher::{
+    decrypt_bytes, decrypt_file, encrypt_age, encrypt_bytes, encrypt_file, generate_key_pair,
+};
 pub use crate::cron::{cron_runs, read_cron};
 pub use crate::timestamp::{format_timestamp, read_timestamp, timestamp_formats};
 
@@ -368,37 +367,31 @@ pub fn random_numeric_range_sequences(
 struct SshKeyPair {
     public_key: String,
     private_key: String,
-    key_type: String,
     /// `SHA256:…`, as `ssh-keygen -l` and GitHub's key list print it.
     fingerprint: String,
 }
 
 #[wasm_bindgen]
 /// Generates an unencrypted SSH key pair in OpenSSH format.
-/// `key_type`: "ed25519" or "rsa". `bits`: RSA key size (min 2048). `comment`: appended to
-/// the public key. Security-key types (`*-sk`) need the hardware token, so a page can't make them.
-pub fn generate_ssh_key(key_type: &str, bits: u32, comment: &str) -> Result<JsValue, JsValue> {
-    generate_ssh_key_internal(key_type, bits, comment)
+/// `key_type`: "ecdsa-p521", "ecdsa-p384" or "rsa-4096". `comment`: appended to the public
+/// key. Security-key types (`*-sk`) need the hardware token, so a page can't make them.
+pub fn generate_ssh_key(key_type: &str, comment: &str) -> Result<JsValue, JsValue> {
+    generate_ssh_key_internal(key_type, comment)
         .and_then(|pair| serde_wasm_bindgen::to_value(&pair).map_err(|e| e.to_string()))
         .map_err(|err| JsValue::from_str(&err))
 }
 
-fn generate_ssh_key_internal(
-    key_type: &str,
-    bits: u32,
-    comment: &str,
-) -> Result<SshKeyPair, String> {
-    let key_type_norm = key_type.to_lowercase();
+fn generate_ssh_key_internal(key_type: &str, comment: &str) -> Result<SshKeyPair, String> {
     let mut rng = OsRng;
-    let mut private = match key_type_norm.as_str() {
-        "ed25519" => PrivateKey::random(&mut rng, Algorithm::Ed25519).map_err(|e| e.to_string())?,
-        "rsa" => {
-            let size = bits.max(2048) as usize;
-            let kp = RsaKeypair::random(&mut rng, size).map_err(|e| e.to_string())?;
-            PrivateKey::try_from(KeypairData::from(kp)).map_err(|e| e.to_string())?
-        }
-        _ => return Err("unsupported key type (use ed25519 or rsa)".into()),
-    };
+    let mut ecdsa = |curve| PrivateKey::random(&mut rng, Algorithm::Ecdsa { curve });
+    let mut private = match key_type {
+        "ecdsa-p521" => ecdsa(EcdsaCurve::NistP521),
+        "ecdsa-p384" => ecdsa(EcdsaCurve::NistP384),
+        "rsa-4096" => RsaKeypair::random(&mut rng, 4096)
+            .and_then(|pair| PrivateKey::try_from(KeypairData::from(pair))),
+        _ => return Err("unsupported key type (use ecdsa-p521, ecdsa-p384 or rsa-4096)".into()),
+    }
+    .map_err(|e| e.to_string())?;
     private.set_comment(comment);
     let public: PublicKey = private.public_key().clone();
     let public_text = public
@@ -415,7 +408,6 @@ fn generate_ssh_key_internal(
     Ok(SshKeyPair {
         public_key: public_text,
         private_key: private_text,
-        key_type: key_type_norm,
         fingerprint: public.fingerprint(HashAlg::Sha256).to_string(),
     })
 }
@@ -600,7 +592,6 @@ fn build_wifi_payload(payload: &QrRequest) -> Result<String, String> {
     let wifi_type_upper = wifi_type_norm.to_ascii_uppercase();
     let wifi_type = match wifi_type_upper.as_str() {
         "WPA" | "WPA2" => "WPA",
-        "WEP" => "WEP",
         "NOPASS" | "NONE" => "nopass",
         other => return Err(format!("unsupported wifiType: {other}")),
     };
@@ -682,16 +673,10 @@ fn parse_qr_codes_internal(bytes: &[u8]) -> Result<Vec<QrDecodeResult>, String> 
     let outcome = qr_read::read_codes(&decoded.to_luma8());
     // An image without a code is an answer (none here), not a failure to read it.
     if outcome.codes.is_empty() && outcome.unreadable > 0 {
-        return Err(format!(
-            "found {} QR code{} but could not read {}",
-            outcome.unreadable,
-            if outcome.unreadable == 1 { "" } else { "s" },
-            if outcome.unreadable == 1 {
-                "it"
-            } else {
-                "them"
-            },
-        ));
+        return Err(match outcome.unreadable {
+            1 => "found 1 QR code but could not read it".into(),
+            n => format!("found {n} QR codes but could not read them"),
+        });
     }
     Ok(outcome
         .codes
@@ -2464,256 +2449,6 @@ pub fn hash_content_hmac(input: &str, key: &str) -> Result<JsValue, JsValue> {
 pub fn hash_content_hmac_bytes(input: &[u8], key: &[u8]) -> Result<JsValue, JsValue> {
     let map = hash_hmac_map(input, key);
     serde_wasm_bindgen::to_value(&map).map_err(|err| JsValue::from_str(&err.to_string()))
-}
-
-#[derive(Serialize, Debug)]
-#[serde(rename_all = "camelCase")]
-struct CipherOutput {
-    algorithm: String,
-    key_b64: String,
-    nonce_b64: String,
-    ciphertext_b64: String,
-}
-
-/// All three ciphers end with a 16-byte tag.
-const TAG_LEN: usize = 16;
-
-/// Supported AEAD choices kept in a simple enum so we can branch to the right cipher backend.
-enum CipherAlgorithm {
-    Aes256Gcm,
-    ChaCha20Poly1305,
-    XChaCha20Poly1305,
-}
-
-struct CipherSuite {
-    algorithm: CipherAlgorithm,
-    label: &'static str,
-    key_len: usize,
-    nonce_len: usize,
-}
-
-fn parse_cipher_suite(name: &str) -> Result<CipherSuite, String> {
-    let normalized = name.trim().to_lowercase().replace('_', "-");
-    match normalized.as_str() {
-        "aes-256-gcm" | "aes-gcm" | "aes" => Ok(CipherSuite {
-            algorithm: CipherAlgorithm::Aes256Gcm,
-            label: "aes-256-gcm",
-            key_len: 32,
-            nonce_len: 12,
-        }),
-        "chacha20-poly1305" | "chacha20" => Ok(CipherSuite {
-            algorithm: CipherAlgorithm::ChaCha20Poly1305,
-            label: "chacha20-poly1305",
-            key_len: 32,
-            nonce_len: 12,
-        }),
-        "xchacha20-poly1305" | "xchacha20" => Ok(CipherSuite {
-            algorithm: CipherAlgorithm::XChaCha20Poly1305,
-            label: "xchacha20-poly1305",
-            key_len: 32,
-            nonce_len: 24,
-        }),
-        other => Err(format!("unsupported algorithm '{}'", other)),
-    }
-}
-
-fn decode_or_generate(
-    value: Option<String>,
-    expected_len: usize,
-    label: &str,
-) -> Result<Vec<u8>, String> {
-    let trimmed = value.as_deref().unwrap_or("").trim();
-    if trimmed.is_empty() {
-        return Ok(random_bytes(expected_len));
-    }
-    let bytes = decode_b64(trimmed)?;
-    if bytes.len() != expected_len {
-        return Err(format!(
-            "{} must be {} bytes (got {})",
-            label,
-            expected_len,
-            bytes.len()
-        ));
-    }
-    Ok(bytes)
-}
-
-fn decode_required(value: &str, expected_len: usize, label: &str) -> Result<Vec<u8>, String> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return Err(format!("{label} is required for decryption"));
-    }
-    let decoded = decode_b64(trimmed)?;
-    if decoded.len() != expected_len {
-        return Err(format!(
-            "{} must be {} bytes (got {})",
-            label,
-            expected_len,
-            decoded.len()
-        ));
-    }
-    Ok(decoded)
-}
-
-#[wasm_bindgen]
-/// Encrypts arbitrary bytes (UTF-8 text or file contents) using modern AEAD
-/// ciphers (AES-256-GCM, ChaCha20-Poly1305, XChaCha20-Poly1305). Keys/nonces
-/// are accepted as Base64; when omitted, cryptographically random values are
-/// generated and returned alongside the ciphertext for easier reuse in the UI.
-pub fn encrypt_bytes(
-    algorithm: &str,
-    plaintext: &[u8],
-    key_b64: Option<String>,
-    nonce_b64: Option<String>,
-) -> Result<JsValue, JsValue> {
-    encrypt_bytes_internal(algorithm, plaintext, key_b64, nonce_b64)
-        .and_then(|out| serde_wasm_bindgen::to_value(&out).map_err(|err| err.to_string()))
-        .map_err(|err| JsValue::from_str(&err))
-}
-
-fn encrypt_bytes_internal(
-    algorithm: &str,
-    plaintext: &[u8],
-    key_b64: Option<String>,
-    nonce_b64: Option<String>,
-) -> Result<CipherOutput, String> {
-    let suite = parse_cipher_suite(algorithm)?;
-    let key = decode_or_generate(key_b64, suite.key_len, "key")?;
-    let nonce = decode_or_generate(nonce_b64, suite.nonce_len, "nonce")?;
-    let mut ciphertext = plaintext.to_vec();
-    let tag = encrypt_in_place(&suite, &key, &nonce, &mut ciphertext)?;
-    ciphertext.extend_from_slice(&tag);
-
-    Ok(CipherOutput {
-        algorithm: suite.label.into(),
-        key_b64: STANDARD.encode(&key),
-        nonce_b64: STANDARD.encode(&nonce),
-        ciphertext_b64: STANDARD.encode(ciphertext),
-    })
-}
-
-fn encrypt_in_place(
-    suite: &CipherSuite,
-    key: &[u8],
-    nonce: &[u8],
-    data: &mut [u8],
-) -> Result<[u8; TAG_LEN], String> {
-    let invalid = |err| format!("invalid {} key: {err}", suite.label);
-    let tag = match suite.algorithm {
-        CipherAlgorithm::Aes256Gcm => Aes256Gcm::new_from_slice(key)
-            .map_err(invalid)?
-            .encrypt_in_place_detached(AesNonce::from_slice(nonce), b"", data),
-        CipherAlgorithm::ChaCha20Poly1305 => ChaCha20Poly1305::new_from_slice(key)
-            .map_err(invalid)?
-            .encrypt_in_place_detached(ChaChaNonce::from_slice(nonce), b"", data),
-        CipherAlgorithm::XChaCha20Poly1305 => XChaCha20Poly1305::new_from_slice(key)
-            .map_err(invalid)?
-            .encrypt_in_place_detached(XChaChaNonce::from_slice(nonce), b"", data),
-    }
-    .map_err(|err| format!("encryption failed: {err}"))?;
-    Ok(tag.into())
-}
-
-fn decrypt_in_place(
-    suite: &CipherSuite,
-    key: &[u8],
-    nonce: &[u8],
-    data: &mut [u8],
-    tag: &[u8],
-) -> Result<(), String> {
-    let invalid = |err| format!("invalid {} key: {err}", suite.label);
-    let tag = tag.into();
-    match suite.algorithm {
-        CipherAlgorithm::Aes256Gcm => Aes256Gcm::new_from_slice(key)
-            .map_err(invalid)?
-            .decrypt_in_place_detached(AesNonce::from_slice(nonce), b"", data, tag),
-        CipherAlgorithm::ChaCha20Poly1305 => ChaCha20Poly1305::new_from_slice(key)
-            .map_err(invalid)?
-            .decrypt_in_place_detached(ChaChaNonce::from_slice(nonce), b"", data, tag),
-        CipherAlgorithm::XChaCha20Poly1305 => XChaCha20Poly1305::new_from_slice(key)
-            .map_err(invalid)?
-            .decrypt_in_place_detached(XChaChaNonce::from_slice(nonce), b"", data, tag),
-    }
-    .map_err(|err| format!("decryption failed: {err}"))
-}
-
-#[wasm_bindgen]
-/// Encrypts a file: the nonce, drawn fresh, then the ciphertext with its tag.
-pub fn encrypt_file(algorithm: &str, data: &[u8], key_b64: &str) -> Result<Uint8Array, JsValue> {
-    encrypt_file_internal(algorithm, data, key_b64)
-        .map(|out| Uint8Array::from(out.as_slice()))
-        .map_err(|err| JsValue::from_str(&err))
-}
-
-fn encrypt_file_internal(algorithm: &str, data: &[u8], key_b64: &str) -> Result<Vec<u8>, String> {
-    let suite = parse_cipher_suite(algorithm)?;
-    let key = decode_required(key_b64, suite.key_len, "key")?;
-    let mut out = Vec::with_capacity(suite.nonce_len + data.len() + TAG_LEN);
-    out.extend(random_bytes(suite.nonce_len));
-    out.extend_from_slice(data);
-    let (nonce, body) = out.split_at_mut(suite.nonce_len);
-    let tag = encrypt_in_place(&suite, &key, nonce, body)?;
-    out.extend_from_slice(&tag);
-    Ok(out)
-}
-
-#[wasm_bindgen]
-/// Reads back what `encrypt_file` wrote.
-pub fn decrypt_file(algorithm: &str, data: &[u8], key_b64: &str) -> Result<Uint8Array, JsValue> {
-    let mut data = data.to_vec();
-    decrypt_file_internal(algorithm, &mut data, key_b64)
-        .map(|plain| Uint8Array::from(&*plain))
-        .map_err(|err| JsValue::from_str(&err))
-}
-
-fn decrypt_file_internal<'a>(
-    algorithm: &str,
-    data: &'a mut [u8],
-    key_b64: &str,
-) -> Result<&'a mut [u8], String> {
-    let suite = parse_cipher_suite(algorithm)?;
-    let key = decode_required(key_b64, suite.key_len, "key")?;
-    if data.len() < suite.nonce_len + TAG_LEN {
-        return Err("Too short to be a file this page encrypted".into());
-    }
-    let (nonce, rest) = data.split_at_mut(suite.nonce_len);
-    let (body, tag) = rest.split_at_mut(rest.len() - TAG_LEN);
-    decrypt_in_place(&suite, &key, nonce, body, tag)?;
-    Ok(body)
-}
-
-#[wasm_bindgen]
-/// Decrypts a Base64 ciphertext produced by `encrypt_bytes`, returning raw
-/// bytes so the caller can treat them as UTF-8 text or feed them to a file
-/// download flow. Authentication failures bubble up as descriptive errors.
-pub fn decrypt_bytes(
-    algorithm: &str,
-    ciphertext_b64: &str,
-    key_b64: &str,
-    nonce_b64: &str,
-) -> Result<Vec<u8>, JsValue> {
-    decrypt_bytes_internal(algorithm, ciphertext_b64, key_b64, nonce_b64)
-        .map_err(|err| JsValue::from_str(&err))
-}
-
-fn decrypt_bytes_internal(
-    algorithm: &str,
-    ciphertext_b64: &str,
-    key_b64: &str,
-    nonce_b64: &str,
-) -> Result<Vec<u8>, String> {
-    let suite = parse_cipher_suite(algorithm)?;
-    let key = decode_required(key_b64, suite.key_len, "key")?;
-    let nonce = decode_required(nonce_b64, suite.nonce_len, "nonce")?;
-    let mut plaintext = decode_b64(ciphertext_b64)?;
-    let tag = plaintext.split_off(
-        plaintext
-            .len()
-            .checked_sub(TAG_LEN)
-            .ok_or("decryption failed: aead::Error")?,
-    );
-    decrypt_in_place(&suite, &key, &nonce, &mut plaintext, &tag)?;
-    Ok(plaintext)
 }
 
 #[wasm_bindgen]

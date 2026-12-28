@@ -12,12 +12,13 @@ use wasm_core::{
     argon2_hash, argon2_verify, bcrypt_hash, bcrypt_verify, convert_image_file,
     convert_image_format, convert_number_base, convert_tabular_format, convert_units, cron_runs,
     decode_content, decode_content_bytes, decrypt_bytes, encode_content, encode_content_as,
-    encode_content_preview, encrypt_bytes, format_timestamp, generate_ascii_art,
-    generate_insert_statements, generate_qr_code, generate_text_diff, generate_unified_text_diff,
-    generate_user_agents, generate_uuids, hash_content, hash_content_bytes, html_to_markdown_text,
-    inspect_certificates, ipv4_info, jwt_decode, jwt_encode, list_ascii_fonts,
-    markdown_to_html_text, random_number_sequences, random_numeric_range_sequences, read_cron,
-    read_timestamp, timestamp_formats, totp_token, transform_format, url_decode, url_encode,
+    encode_content_preview, encrypt_age, encrypt_bytes, format_timestamp, generate_ascii_art,
+    generate_insert_statements, generate_key_pair, generate_qr_code, generate_text_diff,
+    generate_unified_text_diff, generate_user_agents, generate_uuids, hash_content,
+    hash_content_bytes, html_to_markdown_text, inspect_certificates, ipv4_info, jwt_decode,
+    jwt_encode, list_ascii_fonts, markdown_to_html_text, random_number_sequences,
+    random_numeric_range_sequences, read_cron, read_timestamp, timestamp_formats, totp_token,
+    transform_format, url_decode, url_encode,
 };
 
 wasm_bindgen_test_configure!(run_in_browser);
@@ -444,7 +445,7 @@ fn webp_quality_slider_is_declared_in_frontend() {
     assert!(
         MAIN_JS.contains("webp: [")
             && MAIN_JS.contains("key: 'quality'")
-            && MAIN_JS.contains("hint: '100 = lossless; lower reduces the colours first'"),
+            && MAIN_JS.contains("'100 = lossless; lower reduces the colours first'"),
         "frontend config should ship a WebP quality control while keeping libwebp out"
     );
 }
@@ -521,24 +522,12 @@ fn format_then_pretty_protobuf_restores_layout() {
 
 #[wasm_bindgen_test]
 fn ssh_key_generator_returns_keys() {
-    let result = wasm_core::generate_ssh_key("ed25519", 0, "test@local").expect("ssh key");
+    let result = wasm_core::generate_ssh_key("ecdsa-p521", "test@local").expect("ssh key");
     let map = js_to_json(result);
-    assert_eq!(field(&map, "keyType"), "ed25519");
-    assert!(field(&map, "publicKey").starts_with("ssh-ed25519 "));
+    assert!(field(&map, "publicKey").starts_with("ecdsa-sha2-nistp521 "));
     assert!(field(&map, "privateKey").contains("OPENSSH PRIVATE KEY"));
     assert!(field(&map, "fingerprint").starts_with("SHA256:"));
-}
-
-#[wasm_bindgen_test]
-fn ssh_key_generator_clamps_rsa_bits_and_refuses_sk() {
-    // bits below 2048 should still produce a key
-    let rsa_res = wasm_core::generate_ssh_key("rsa", 1024, "rsa@local").expect("rsa key");
-    let rsa_map = js_to_json(rsa_res);
-    assert_eq!(field(&rsa_map, "keyType"), "rsa");
-    assert!(field(&rsa_map, "publicKey").contains("ssh-rsa"));
-
-    // A security key's private half never leaves the token.
-    assert!(wasm_core::generate_ssh_key("ed25519-sk", 0, "sk@local").is_err());
+    assert!(wasm_core::generate_ssh_key("ed25519", "").is_err());
 }
 
 #[wasm_bindgen_test]
@@ -652,13 +641,15 @@ fn timestamp_menu_lists_the_formats_it_reads() {
 
 #[wasm_bindgen_test]
 fn cron_reads_a_schedule_and_lists_its_runs() {
-    let reading = js_to_json(read_cron("23 0-20/2 * * *").expect("read"));
+    let reading = js_to_json(read_cron("23 0-20/2 * * *", None).expect("read"));
     assert_eq!(
         field(&reading, "words"),
         "At minute 23 past every 2nd hour from 0 through 20."
     );
     assert_eq!(reading["fields"][1]["form"]["kind"], "range");
-    let bad = js_to_json(read_cron("61 * * * *").expect("a field error is a reading"));
+    let chinese = js_to_json(read_cron("0 9 * * 1", Some("zh-Hant".into())).expect("read"));
+    assert_eq!(field(&chinese, "words"), "每週一 09:00。");
+    let bad = js_to_json(read_cron("61 * * * *", None).expect("a field error is a reading"));
     assert_eq!(field(&bad, "error"), "Minute: 61 is outside 0–59");
     // Wall-clock seconds in, wall-clock seconds out: Friday 2026-01-02 03:04:05.
     let runs = cron_runs("0 9 * * 1-5", 1767323045.0, 3).expect("runs");
@@ -774,6 +765,10 @@ fn crypto_workspace_controls_exist() {
         "cryptoAlgorithm",
         "cryptoKey",
         "cryptoNonce",
+        "cryptoPassword",
+        "cryptoPublicKey",
+        "cryptoPrivateKey",
+        "cryptoGeneratePair",
         "cryptoDirEncrypt",
         "cryptoDirDecrypt",
         "cryptoInput",
@@ -804,6 +799,26 @@ fn encrypt_bytes_roundtrip_in_browser() {
     let decrypted = decrypt_bytes("aes-256-gcm", cipher, &key, &nonce).expect("decrypt");
     let text = String::from_utf8(decrypted).expect("utf8 plaintext");
     assert_eq!(text, "browser-flow");
+}
+
+#[wasm_bindgen_test]
+fn a_key_pair_made_in_the_browser_opens_its_own_age_files_only() {
+    let pair = js_to_json(generate_key_pair().expect("key pair"));
+    let other = js_to_json(generate_key_pair().expect("another key pair"));
+    let sealed =
+        encrypt_age("age-key-pair", b"browser-flow", field(&pair, "publicKey")).expect("encrypt");
+    assert!(sealed.starts_with("-----BEGIN AGE ENCRYPTED FILE-----"));
+    let opened =
+        decrypt_bytes("age-key-pair", &sealed, field(&pair, "privateKey"), "").expect("decrypt");
+    assert_eq!(opened, b"browser-flow");
+    assert!(decrypt_bytes("age-key-pair", &sealed, field(&other, "privateKey"), "").is_err());
+}
+
+#[wasm_bindgen_test]
+fn a_password_opens_its_age_file_in_the_browser() {
+    let sealed = encrypt_age("age-password", b"browser-flow", "correct horse").expect("encrypt");
+    let opened = decrypt_bytes("age-password", &sealed, "correct horse", "").expect("decrypt");
+    assert_eq!(opened, b"browser-flow");
 }
 
 #[wasm_bindgen_test]

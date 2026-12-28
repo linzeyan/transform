@@ -1,4 +1,7 @@
 use super::*;
+use crate::cipher::{
+    decrypt_bytes_internal, decrypt_file_internal, encrypt_bytes_internal, encrypt_file_internal,
+};
 use crate::{ascii, cert};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64_STD; // Base64 encoder used by QR tests.
@@ -778,8 +781,11 @@ fn xchacha_nonce_length_is_validated() {
 fn encrypted_files_are_nonce_ciphertext_and_tag() {
     let data: Vec<u8> = (0..1000u32).map(|i| i as u8).collect();
     let key_b64 = STANDARD.encode([9u8; 32]);
-    for cipher in ["aes-256-gcm", "chacha20-poly1305", "xchacha20-poly1305"] {
-        let nonce_len = parse_cipher_suite(cipher).unwrap().nonce_len;
+    for (cipher, nonce_len) in [
+        ("aes-256-gcm", 12),
+        ("chacha20-poly1305", 12),
+        ("xchacha20-poly1305", 24),
+    ] {
         let mut file = encrypt_file_internal(cipher, &data, &key_b64).expect(cipher);
         assert_eq!(file.len(), nonce_len + data.len() + 16, "{cipher}");
         let (nonce, body) = file.split_at(nonce_len);
@@ -1744,48 +1750,67 @@ fn qr_wifi_escapes_semicolon_colon_backslash() {
     assert!(qr.payload.contains("p\\;a\\:s\\\\s") || qr.payload.contains("p\\;a"));
 }
 
+#[test]
+fn a_wep_network_gets_no_code() {
+    let err = generate_qr_code_internal(
+        "wifi",
+        "png",
+        QrRequest {
+            wifi_type: Some("WEP".into()),
+            wifi_pass: Some("x".into()),
+            wifi_ssid: Some("Old".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err, "unsupported wifiType: WEP");
+}
+
 // =====================================================================
 // Phase 2: SSH Key Generation Tests
 // =====================================================================
 
 #[test]
-fn ssh_key_ed25519_generates_valid_keypair() {
-    let pair =
-        generate_ssh_key_internal("ed25519", 0, "test@host").expect("ed25519 key generation");
-    assert_eq!(pair.key_type, "ed25519");
-    assert!(
-        pair.public_key.contains("ssh-ed25519"),
-        "public key should contain ssh-ed25519"
-    );
-    assert!(
-        pair.private_key.contains("OPENSSH PRIVATE KEY"),
-        "private key should be OpenSSH format"
-    );
+fn ssh_keys_are_of_the_size_their_name_says() {
+    for (key_type, algorithm, bits) in [
+        ("ecdsa-p521", "ecdsa-sha2-nistp521", 521),
+        ("ecdsa-p384", "ecdsa-sha2-nistp384", 384),
+        ("rsa-4096", "ssh-rsa", 4096),
+    ] {
+        let pair = generate_ssh_key_internal(key_type, "user@machine").expect(key_type);
+        assert!(pair.public_key.starts_with(algorithm), "{key_type}");
+        assert!(pair.public_key.ends_with(" user@machine"), "{key_type}");
+        let private = PrivateKey::from_openssh(&pair.private_key).expect("parse private key");
+        let public = PublicKey::from_openssh(&pair.public_key).expect("parse public key");
+        assert_eq!(private.public_key(), &public, "{key_type}");
+        let size = match public.key_data() {
+            // 0x04, then x and y.
+            ssh_key::public::KeyData::Ecdsa(key) => match key.as_sec1_bytes().len() / 2 {
+                66 => 521,
+                bytes => bytes * 8,
+            },
+            ssh_key::public::KeyData::Rsa(key) => key.n.as_positive_bytes().unwrap().len() * 8,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(size, bits, "{key_type}");
+    }
 }
 
 #[test]
-fn ssh_key_rsa_generates_valid_keypair() {
-    let pair = generate_ssh_key_internal("rsa", 2048, "rsa@host").expect("RSA key generation");
-    assert_eq!(pair.key_type, "rsa");
-    assert!(
-        pair.public_key.contains("ssh-rsa"),
-        "public key should contain ssh-rsa"
-    );
-    assert!(pair.private_key.contains("OPENSSH PRIVATE KEY"));
-}
-
-#[test]
-fn ssh_key_unsupported_type_rejected() {
-    // A security key's private half lives in the token: generating one here would be a plain
-    // Ed25519 key wearing the wrong name.
-    for key_type in ["dsa", "ed25519-sk"] {
-        let msg = generate_ssh_key_internal(key_type, 1024, "")
+fn ssh_keys_short_or_impossible_here_are_refused() {
+    // Ed25519 exists in one size, 256 bits. A security key's private half lives in the token.
+    for key_type in [
+        "ed25519",
+        "ecdsa-p256",
+        "rsa",
+        "rsa-2048",
+        "dsa",
+        "ed25519-sk",
+    ] {
+        let msg = generate_ssh_key_internal(key_type, "")
             .err()
             .expect("unsupported type");
-        assert!(
-            msg.contains("unsupported"),
-            "expected unsupported key type error: {msg}"
-        );
+        assert!(msg.contains("unsupported"), "{key_type}: {msg}");
     }
 }
 
@@ -1793,33 +1818,15 @@ fn ssh_key_unsupported_type_rejected() {
 fn ssh_key_fingerprint_matches_the_public_key() {
     // The fingerprint is what users compare against `ssh-keygen -l` or GitHub's key list,
     // so it must be the SHA-256 of this very key, in OpenSSH's notation.
-    let pair = generate_ssh_key_internal("ed25519", 0, "").expect("ed25519 key");
+    let pair = generate_ssh_key_internal("ecdsa-p384", "").expect("key");
     let public = PublicKey::from_openssh(&pair.public_key).expect("parse public key");
     assert!(pair.fingerprint.starts_with("SHA256:"));
     assert_eq!(
         pair.fingerprint,
         public.fingerprint(HashAlg::Sha256).to_string()
     );
-    let other = generate_ssh_key_internal("ed25519", 0, "").expect("second key");
+    let other = generate_ssh_key_internal("ecdsa-p384", "").expect("second key");
     assert_ne!(pair.fingerprint, other.fingerprint);
-}
-
-#[test]
-fn ssh_key_rsa_minimum_bits_enforced() {
-    // RSA bits < 2048 should be clamped to 2048 (via bits.max(2048))
-    let pair = generate_ssh_key_internal("rsa", 512, "").expect("RSA min bits");
-    // The key should still be generated successfully with at least 2048 bits
-    assert!(pair.public_key.contains("ssh-rsa"));
-}
-
-#[test]
-fn ssh_key_comment_preserved_in_public_key() {
-    let pair = generate_ssh_key_internal("ed25519", 0, "user@machine").expect("comment key");
-    // OpenSSH public keys include the comment at the end
-    assert!(
-        pair.public_key.contains("user@machine"),
-        "comment should appear in public key"
-    );
 }
 
 // =====================================================================

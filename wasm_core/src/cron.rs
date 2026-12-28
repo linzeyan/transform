@@ -16,6 +16,8 @@ use croner::parser::{CronParser, Seconds};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
+mod zh;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
     Second,
@@ -215,9 +217,11 @@ pub struct CronReading {
     pub wildcard: bool,
 }
 
+/// `language`: `zh-Hant` for the schedule's words in Chinese; anything else, or nothing,
+/// is English. Names and errors are always English: the page translates those itself.
 #[wasm_bindgen]
-pub fn read_cron(expression: &str) -> Result<JsValue, JsValue> {
-    read_cron_internal(expression)
+pub fn read_cron(expression: &str, language: Option<String>) -> Result<JsValue, JsValue> {
+    read_cron_in(expression, language.as_deref() == Some("zh-Hant"))
         .and_then(|reading| serde_wasm_bindgen::to_value(&reading).map_err(|err| err.to_string()))
         .map_err(|err| JsValue::from_str(&err))
 }
@@ -239,6 +243,10 @@ pub fn cron_runs(expression: &str, after: f64, count: u32) -> Result<Vec<f64>, J
 }
 
 pub fn read_cron_internal(expression: &str) -> Result<CronReading, String> {
+    read_cron_in(expression, false)
+}
+
+fn read_cron_in(expression: &str, chinese: bool) -> Result<CronReading, String> {
     let text = expression.trim();
     if text.is_empty() {
         return Err("Type or paste a cron expression".into());
@@ -248,7 +256,11 @@ pub fn read_cron_internal(expression: &str) -> Result<CronReading, String> {
         return Ok(CronReading {
             expression: "@reboot".into(),
             alias: Some("@reboot".into()),
-            words: "Once, when cron starts.".into(),
+            words: if chinese {
+                zh::REBOOT.into()
+            } else {
+                "Once, when cron starts.".into()
+            },
             fields: Vec::new(),
             error: None,
             wildcard: false,
@@ -309,6 +321,7 @@ pub fn read_cron_internal(expression: &str) -> Result<CronReading, String> {
         let and = day_and_weekday(parts[parts.len() - 3], parts[parts.len() - 1]);
         // croner has the last word: anything it rejects can't run.
         match parser(and).parse(&parts.join(" ")) {
+            Ok(_) if chinese => words = zh::sentence(&fields, and),
             Ok(_) => words = sentence(&fields, and),
             Err(err) => error = Some(err.to_string()),
         }
@@ -318,7 +331,7 @@ pub fn read_cron_internal(expression: &str) -> Result<CronReading, String> {
         .iter()
         .zip(&parts)
         .zip(parsed)
-        .map(|((&kind, part), result)| field_reading(kind, part, result))
+        .map(|((&kind, part), result)| field_reading(kind, part, result, chinese))
         .collect();
     let n = parts.len();
     Ok(CronReading {
@@ -366,12 +379,21 @@ fn day_and_weekday(day: &str, weekday: &str) -> bool {
     weekday.starts_with('+') || starred(day) || starred(weekday)
 }
 
-fn field_reading(kind: Kind, text: &str, parsed: Result<Parsed, String>) -> FieldReading {
+fn field_reading(
+    kind: Kind,
+    text: &str,
+    parsed: Result<Parsed, String>,
+    chinese: bool,
+) -> FieldReading {
     let (min, max) = kind.limits();
     let base = FieldReading {
         name: kind.name(),
         text: text.into(),
-        allowed: kind.allowed(),
+        allowed: if chinese {
+            zh::allowed(kind)
+        } else {
+            kind.allowed()
+        },
         min,
         max,
         words: String::new(),
@@ -388,10 +410,11 @@ fn field_reading(kind: Kind, text: &str, parsed: Result<Parsed, String>) -> Fiel
             };
         }
     };
-    let mut words = field_words(kind, &parsed);
-    if kind == Kind::Day && !parsed.any() {
-        words.push_str(" of the month");
-    }
+    let words = match kind {
+        _ if chinese => zh::field_words(kind, &parsed),
+        Kind::Day if !parsed.any() => format!("{} of the month", field_words(kind, &parsed)),
+        _ => field_words(kind, &parsed),
+    };
     let values = expand(kind, &parsed);
     let form = match parsed.items.as_slice() {
         _ if parsed.and => Form::Other,

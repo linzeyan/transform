@@ -79,11 +79,14 @@ import initWasm, {
     decrypt_bytes,
     encrypt_file,
     decrypt_file,
+    encrypt_age,
+    generate_key_pair,
     generate_text_diff,
     generate_unified_text_diff,
     parse_qr_codes,
     list_ascii_fonts,
 } from './pkg/wasm_core.js';
+import { lang, say, source, t, translatePage } from './i18n.js';
 
 const formats = [
     'JSON',
@@ -104,7 +107,7 @@ const tabularExtensions = { 'Arrow IPC': 'arrow' };
 // Image converter supports these formats.
 const imageFormats = ['original', 'jpg', 'png', 'webp', 'avif'];
 const imageFormatLabels = {
-    original: 'Original (keep format)',
+    original: t('Original (keep format)'),
     jpg: 'JPG',
     png: 'PNG',
     webp: 'WebP',
@@ -113,12 +116,12 @@ const imageFormatLabels = {
 // Per-format tunables the Rust encoder actually supports.
 const imageFormatOptions = {
     jpg: [
-        { key: 'quality', type: 'range', min: 1, max: 100, label: 'Quality', defaultValue: 85 },
+        { key: 'quality', type: 'range', min: 1, max: 100, label: t('Quality'), defaultValue: 85 },
         {
             key: 'background',
             type: 'color',
-            label: 'Background',
-            hint: 'JPG has no transparency; transparent areas get this colour',
+            label: t('Background'),
+            hint: t('JPG has no transparency; transparent areas get this colour'),
             defaultValue: '#ffffff',
         },
     ],
@@ -128,8 +131,8 @@ const imageFormatOptions = {
             type: 'range',
             min: 0,
             max: 9,
-            label: 'Compression',
-            hint: '0 = store, 9 = maximum',
+            label: t('Compression'),
+            hint: t('0 = store, 9 = maximum'),
             defaultValue: 6,
         },
     ],
@@ -140,23 +143,23 @@ const imageFormatOptions = {
             type: 'range',
             min: 1,
             max: 100,
-            label: 'Quality',
-            hint: '100 = lossless; lower reduces the colours first',
+            label: t('Quality'),
+            hint: t('100 = lossless; lower reduces the colours first'),
             defaultValue: 100,
         },
     ],
     avif: [
-        { key: 'quality', type: 'range', min: 1, max: 100, label: 'Quality', defaultValue: 80 },
+        { key: 'quality', type: 'range', min: 1, max: 100, label: t('Quality'), defaultValue: 80 },
         {
             key: 'speed',
             type: 'range',
             min: 1,
             max: 10,
-            label: 'Speed',
-            hint: '1 = smallest file, 10 = fastest',
+            label: t('Speed'),
+            hint: t('1 = smallest file, 10 = fastest'),
             defaultValue: 4,
         },
-        { key: 'lossless', type: 'checkbox', label: 'Lossless', defaultValue: false },
+        { key: 'lossless', type: 'checkbox', label: t('Lossless'), defaultValue: false },
     ],
 };
 
@@ -247,18 +250,18 @@ const unitKeys = [
 
 // Rows of the Timestamp tool: [label, key in format_timestamp's result].
 const timestampUnixRows = [
-    ['Seconds', 'seconds'],
-    ['Milliseconds', 'milliseconds'],
-    ['Microseconds', 'microseconds'],
-    ['Nanoseconds', 'nanoseconds'],
+    [t('Seconds'), 'seconds'],
+    [t('Milliseconds'), 'milliseconds'],
+    [t('Microseconds'), 'microseconds'],
+    [t('Nanoseconds'), 'nanoseconds'],
 ];
 const timestampTextRows = [
     ['ISO 8601', 'iso8601'],
     ['RFC 3339 (ns)', 'rfc3339'],
     ['RFC 2822', 'rfc2822'],
     ['ISO 9075 (SQL)', 'iso9075'],
-    ['SQL datetime', 'sql_datetime'],
-    ['SQL date', 'sql_date'],
+    [t('SQL datetime'), 'sql_datetime'],
+    [t('SQL date'), 'sql_date'],
 ];
 const timestampFormatsKey = 'transform.timestamp.formats';
 const timestampDefaultFormats = ['%Y/%m/%d %H:%M', '%d.%m.%y'];
@@ -301,48 +304,48 @@ const coderTools = [
     {
         id: 'coder-encode',
         mode: 'encode',
-        label: 'Base Encoders',
-        description: 'Base16, Base32, Base64, Base85 and Base91, from text or a file',
+        label: t('Base Encoders'),
+        description: t('Base16, Base32, Base64, Base85 and Base91, from text or a file'),
     },
     {
         id: 'coder-decode',
         mode: 'decode',
-        label: 'Base Decoders',
-        description: 'Base16 to Base91 back to text or bytes, the alphabet found for you',
+        label: t('Base Decoders'),
+        description: t('Base16 to Base91 back to text or bytes, the alphabet found for you'),
     },
     {
         id: 'coder-hash',
         mode: 'hash',
-        label: 'Hash',
-        description: 'MD5, SHA-1, SHA-2, SHA-3, CRC and FNV, plain or HMAC',
+        label: t('Hash'),
+        description: t('MD5, SHA-1, SHA-2, SHA-3, CRC and FNV, plain or HMAC'),
     },
     {
         id: 'coder-url',
         pair: 'url',
-        label: 'URL Encode/Decode',
-        description: 'Percent-encoding either way, with the query as rows',
+        label: t('URL Encode/Decode'),
+        description: t('Percent-encoding either way, with the query as rows'),
     },
     {
         id: 'coder-jwt',
         pair: 'jwt',
-        label: 'JWT Encode/Decode',
-        description: 'Read a token, or sign a payload with HS256/384/512',
+        label: t('JWT Encode/Decode'),
+        description: t('Read a token, or sign a payload with HS256/384/512'),
     },
     {
         id: 'coder-kdf',
         mode: 'kdf',
-        label: 'Password Hashers',
-        description: 'Bcrypt and Argon2: hash a password, or check one against a stored hash',
+        label: t('Password Hashers'),
+        description: t('Bcrypt and Argon2: hash a password, or check one against a stored hash'),
     },
     {
         id: 'security-crypto',
-        label: 'Encrypt / Decrypt',
-        description: 'AES-256-GCM and (X)ChaCha20-Poly1305, for text or files',
+        label: t('Encrypt / Decrypt'),
+        description: t('With a key, a password or a key pair: AES-GCM, ChaCha20, Ascon or age'),
     },
     {
         id: 'security-ssl',
-        label: 'SSL Inspector',
-        description: 'Every field of a PEM certificate or a whole chain',
+        label: t('SSL Inspector'),
+        description: t('Every field of a PEM certificate or a whole chain'),
     },
 ];
 
@@ -362,20 +365,20 @@ const encodingGroups = [
         id: 'base32',
         label: 'Base32',
         variants: [
-            { key: 'base32_standard', label: 'Standard' },
-            { key: 'base32_standard_no_padding', label: 'No padding' },
-            { key: 'base32_hex', label: 'Hex alphabet' },
-            { key: 'base32_hex_no_padding', label: 'Hex alphabet, no padding' },
+            { key: 'base32_standard', label: t('Standard') },
+            { key: 'base32_standard_no_padding', label: t('No padding') },
+            { key: 'base32_hex', label: t('Hex alphabet') },
+            { key: 'base32_hex_no_padding', label: t('Hex alphabet, no padding') },
         ],
     },
     {
         id: 'base64',
         label: 'Base64',
         variants: [
-            { key: 'base64_standard', label: 'Standard' },
-            { key: 'base64_raw_standard', label: 'No padding' },
-            { key: 'base64_url', label: 'URL-safe' },
-            { key: 'base64_raw_url', label: 'URL-safe, no padding' },
+            { key: 'base64_standard', label: t('Standard') },
+            { key: 'base64_raw_standard', label: t('No padding') },
+            { key: 'base64_url', label: t('URL-safe') },
+            { key: 'base64_raw_url', label: t('URL-safe, no padding') },
         ],
     },
     {
@@ -403,7 +406,12 @@ encodingGroups.forEach((group) => {
 });
 
 const hashGroups = [
-    { label: 'Message Digest', keys: ['md5', 'sha1'] },
+    {
+        label: t('Message Digest'),
+        // Two files with one MD5 or SHA-1 can be made on purpose; an HMAC does not mind.
+        caution: t('for checking files, not for security'),
+        keys: ['md5', 'sha1'],
+    },
     {
         label: 'SHA-2',
         keys: ['sha224', 'sha256', 'sha384', 'sha512', 'sha512_224', 'sha512_256'],
@@ -413,7 +421,7 @@ const hashGroups = [
         keys: ['sha3_224', 'sha3_256', 'sha3_384', 'sha3_512'],
     },
     {
-        label: 'Checksums',
+        label: t('Checksums'),
         keys: ['crc32_ieee', 'crc32_castagnoli', 'crc64_iso', 'crc64_ecma', 'adler32'],
     },
     {
@@ -448,104 +456,153 @@ const hashLabels = {
     sha3_512: 'SHA3-512',
 };
 
-// Map of supported symmetric ciphers so key/nonce helpers can stay in sync with wasm expectations.
 const cryptoSuites = {
-    'aes-256-gcm': { keyLen: 32, nonceLen: 12, label: 'AES-256-GCM' },
-    'chacha20-poly1305': { keyLen: 32, nonceLen: 12, label: 'ChaCha20-Poly1305' },
-    'xchacha20-poly1305': {
+    'aes-256-gcm': {
+        kind: 'shared',
         keyLen: 32,
-        nonceLen: 24,
-        label: 'XChaCha20-Poly1305',
+        hint: t('The common default. The same nonce must never be used twice with one key.'),
+    },
+    'aes-192-gcm': {
+        kind: 'shared',
+        keyLen: 24,
+        hint: t('AES-GCM with a 24-byte key, for systems that ask for that length.'),
+    },
+    'aes-128-gcm': {
+        kind: 'shared',
+        keyLen: 16,
+        hint: t('AES-GCM with a 16-byte key, the cipher every TLS 1.3 server has to support.'),
+    },
+    'aes-256-gcm-siv': {
+        kind: 'shared',
+        keyLen: 32,
+        hint: t(
+            'Like AES-GCM, but a nonce used twice by mistake only reveals that two texts are equal.'
+        ),
+    },
+    'chacha20-poly1305': {
+        kind: 'shared',
+        keyLen: 32,
+        hint: t('As strong as AES-256-GCM, and faster on chips without AES instructions.'),
+    },
+    'xchacha20-poly1305': {
+        kind: 'shared',
+        keyLen: 32,
+        hint: t(
+            'ChaCha20 with a 24-byte nonce, long enough to draw at random without ever repeating.'
+        ),
+    },
+    'ascon-aead128': {
+        kind: 'shared',
+        keyLen: 16,
+        hint: t("NIST's 2025 standard for small devices (SP 800-232)."),
+    },
+    'age-password': {
+        kind: 'password',
+        hint: t('An age file anyone with the password can open, here or with age -d.'),
+    },
+    'age-key-pair': {
+        kind: 'pair',
+        hint: t(
+            'The public key locks, only the private key opens: keep it. Safe against quantum computers too (ML-KEM-768 with X25519).'
+        ),
     },
 };
 
 const coderPanes = {
-    encode: { result: 'Encodings', placeholder: 'Type or paste text' },
-    decode: {
-        result: 'Decoded',
-        placeholder: 'Paste Base16, Base32, Base64, Base85 or Base91 text',
+    encode: {
+        result: t('Encodings'),
+        empty: t('Encodings appear here as you type'),
+        placeholder: t('Type or paste text'),
     },
-    hash: { result: 'Digests', placeholder: 'Type or paste text' },
+    decode: {
+        result: t('Decoded'),
+        placeholder: t('Paste Base16, Base32, Base64, Base85 or Base91 text'),
+    },
+    hash: {
+        result: t('Digests'),
+        empty: t('Digests appear here as you type'),
+        placeholder: t('Type or paste text'),
+    },
 };
 
 const pairToolConfigs = {
     'coder-url': {
         type: 'url',
-        inputLabel: 'Text',
-        inputHint: 'encodes as you type',
+        inputLabel: t('Text'),
+        inputHint: t('encodes as you type'),
         inputPlaceholder: 'https://example.com/search?q=Taipei 101',
-        outputLabel: 'Encoded',
-        outputHint: 'or paste here to decode',
+        outputLabel: t('Encoded'),
+        outputHint: t('or paste here to decode'),
         outputPlaceholder: 'https%3A%2F%2Fexample.com%2Fsearch%3Fq%3DTaipei101',
     },
     'coder-jwt': {
         type: 'jwt',
-        inputLabel: 'Payload (JSON)',
-        inputHint: 'signed with the algorithm and secret above',
+        inputLabel: t('Payload (JSON)'),
+        inputHint: t('signed with the algorithm and secret above'),
         inputPlaceholder: '{\n  "sub": "1234567890",\n  "name": "John Doe"\n}',
-        outputLabel: 'Token',
-        outputHint: 'or paste a token to decode',
+        outputLabel: t('Token'),
+        outputHint: t('or paste a token to decode'),
         outputPlaceholder: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9....',
     },
     'converter-html-md': {
         type: 'markdown',
         inputLabel: 'Markdown',
-        inputHint: 'renders HTML as you type',
+        inputHint: t('renders HTML as you type'),
         inputPlaceholder: '# Title\n\n- item 1\n- item 2',
         outputLabel: 'HTML',
-        outputHint: 'or paste HTML to get Markdown',
+        outputHint: t('or paste HTML to get Markdown'),
         outputPlaceholder: '<h1>Title</h1>',
     },
 };
 
 const toolGroups = [
     {
-        name: 'Convert',
+        name: t('Convert'),
         tools: [
             {
                 id: 'format',
-                label: 'Format Converter',
-                description: 'JSON, YAML, TOML, XML, Go, Protobuf, GraphQL and more, either way',
+                label: t('Format Converter'),
+                description: t('JSON, YAML, TOML, XML, Go, Protobuf, GraphQL and more, either way'),
             },
             {
                 id: 'converter-image',
-                label: 'Image Converter',
-                description: 'JPG, PNG, WebP and AVIF, keeping transparency',
+                label: t('Image Converter'),
+                description: t('JPG, PNG, WebP and AVIF, keeping transparency'),
             },
             {
                 id: 'converter-html-md',
                 label: 'HTML ↔ Markdown',
-                description: 'Markdown to HTML and back',
+                description: t('Markdown to HTML and back'),
             },
             {
                 id: 'converter-number-bases',
-                label: 'Number Bases',
-                description: 'Binary, octal, decimal and hex',
+                label: t('Number Bases'),
+                description: t('Binary, octal, decimal and hex'),
             },
             {
                 id: 'converter-units',
-                label: 'Unit Converter',
-                description: 'Bits, bytes and their binary multiples',
+                label: t('Unit Converter'),
+                description: t('Bits, bytes and their binary multiples'),
             },
             {
                 id: 'converter-timestamp',
-                label: 'Timestamp',
-                description: 'Unix time and date formats, either way',
+                label: t('Timestamp'),
+                description: t('Unix time and date formats, either way'),
             },
             {
                 id: 'converter-ipv4',
-                label: 'IP Tools',
-                description: 'IPv4 and IPv6 addresses, CIDR blocks and ranges',
+                label: t('IP Tools'),
+                description: t('IPv4 and IPv6 addresses, CIDR blocks and ranges'),
             },
             {
                 id: 'converter-diff',
-                label: 'Text Diff',
-                description: 'Two texts side by side, the changed words marked',
+                label: t('Text Diff'),
+                description: t('Two texts side by side, the changed words marked'),
             },
         ],
     },
     {
-        name: 'Encode & secure',
+        name: t('Encode & secure'),
         tools: coderTools.map((tool) => ({
             id: tool.id,
             label: tool.label,
@@ -553,68 +610,74 @@ const toolGroups = [
         })),
     },
     {
-        name: 'Generate',
+        name: t('nav|Generate'),
         tools: [
             {
                 id: 'generator-uuid',
                 label: 'UUID',
-                description: 'Every UUID version, a GUID and a ULID, new on demand',
+                description: t('Every UUID version, a GUID and a ULID, new on demand'),
             },
             {
                 id: 'generator-useragent',
                 label: 'User-Agent',
-                description: 'Current user-agent strings by browser and platform',
+                description: t('Current user-agent strings by browser and platform'),
             },
             {
                 id: 'generator-random',
-                label: 'Random',
-                description: 'Random strings from the characters you pick',
+                label: t('Random'),
+                description: t('Random strings from the characters you pick'),
             },
             {
                 id: 'generator-ascii',
-                label: 'ASCII Art',
-                description: 'Text drawn in FIGlet fonts',
+                label: t('ASCII Art'),
+                description: t('Text drawn in FIGlet fonts'),
             },
             {
                 id: 'generator-qr',
                 label: 'QR Code',
-                description: 'A QR code for an authenticator, a Wi-Fi network or any text',
+                description: t('A QR code for an authenticator, a Wi-Fi network or any text'),
             },
             {
                 id: 'generator-qr-parse',
-                label: 'QR Parse',
-                description: 'Read every QR code in images',
+                label: t('QR Parse'),
+                description: t('Read every QR code in images'),
             },
             {
                 id: 'generator-totp',
                 label: 'TOTP',
-                description: 'The current one-time password for a secret',
+                description: t('The current one-time password for a secret'),
             },
             {
                 id: 'generator-cron',
                 label: 'Cron',
-                description:
-                    'Crontab schedules in words with their next runs, or built field by field',
+                description: t(
+                    'Crontab schedules in words with their next runs, or built field by field'
+                ),
             },
             {
                 id: 'generator-sql',
-                label: 'SQL Inserts',
-                description: 'Sample rows for a MySQL table, JSON or JSON Schema',
+                label: t('SQL Inserts'),
+                description: t('Sample rows for a MySQL table, JSON or JSON Schema'),
             },
             {
                 id: 'generator-ssh',
-                label: 'SSH Key',
-                description: 'Ed25519 or RSA key pairs in OpenSSH format',
+                label: t('SSH Key'),
+                description: t('ECDSA or RSA key pairs in OpenSSH format'),
             },
         ],
     },
     {
-        name: 'Inspect',
+        name: t('Inspect'),
         tools: [
             {
                 id: 'fingerprint-browser',
-                label: 'Browser Fingerprint',
-                description: 'What this browser tells every site without asking',
+                label: t('Browser Fingerprint'),
+                description: t('What this browser tells every site without asking'),
+            },
+            {
+                id: 'preview',
+                label: t('HTML / SVG Preview'),
+                description: t('A page in a sandbox or a picture, redrawn as you type'),
             },
         ],
     },
@@ -648,6 +711,7 @@ const toolIcons = {
     'generator-sql': 'database',
     'generator-ssh': 'remote',
     'fingerprint-browser': 'eye',
+    preview: 'open-preview',
 };
 
 const workspaceByTool = {
@@ -677,6 +741,7 @@ const workspaceByTool = {
     'generator-sql': 'dataWorkspace',
     'generator-ssh': 'sshWorkspace',
     'fingerprint-browser': 'fingerprintWorkspace',
+    preview: 'previewWorkspace',
     'security-ssl': 'certWorkspace',
 };
 
@@ -727,6 +792,7 @@ const implementedTools = new Set([
     'generator-sql',
     'generator-ssh',
     'fingerprint-browser',
+    'preview',
     'security-ssl',
 ]);
 
@@ -764,6 +830,7 @@ const workspaceIds = [
     'dataWorkspace',
     'sshWorkspace',
     'fingerprintWorkspace',
+    'previewWorkspace',
     'certWorkspace',
 ];
 
@@ -834,7 +901,7 @@ const state = {
     },
     ascii: { align: 'left', timer: null },
     qr: { mode: 'otp', result: null, timer: null, logo: null, cornersLinked: true },
-    ssh: { type: 'ed25519', key: null },
+    ssh: { type: 'ecdsa-p521', key: null },
     // Ticks while the input is relative to now ("now - 3d").
     timestampTimer: null,
     totpTimer: null,
@@ -842,8 +909,8 @@ const state = {
     cron: { reading: null, timer: null },
     diffTimer: null,
     // The old text's lines (the unchanged ones are drawn from them), the drawn
-    // change blocks, and which one Next/Previous is on.
-    diff: { left: [], changes: [], current: -1 },
+    // change blocks, which one Next/Previous is on, and what the header says of them all.
+    diff: { left: [], changes: [], current: -1, summary: '' },
     dataOverrides: {},
     dataTables: [],
     dataSchemaTimer: null,
@@ -864,6 +931,15 @@ const state = {
     fingerprintFacts: [],
     kdf: { active: 'bcrypt', verifyTimer: null },
     certTimer: null,
+    preview: {
+        kind: 'html',
+        // The frame's width in CSS pixels; 0 is as wide as the pane.
+        width: 0,
+        fit: true,
+        back: 'light',
+        svg: null,
+        timer: null,
+    },
     crypto: {
         direction: 'encrypt',
         inputMode: 'text',
@@ -872,6 +948,8 @@ const state = {
         textResult: null,
         // The last nonce this page drew, so a rerun never encrypts with it again.
         madeNonce: '',
+        // The last key this page drew: replaced when it no longer fits, unlike one typed in.
+        madeKey: '',
         timer: null,
     },
 };
@@ -883,19 +961,19 @@ let pairCost = 0;
 
 // One of each version; the label says what the version is made of.
 const uuidVersions = [
-    ['v1', 'v1 · time'],
+    ['v1', t('v1 · time')],
     ['v2', 'v2 · DCE'],
     ['v3', 'v3 · MD5'],
-    ['v4', 'v4 · random'],
+    ['v4', t('v4 · random')],
     ['v5', 'v5 · SHA-1'],
-    ['v6', 'v6 · time, sorted'],
-    ['v7', 'v7 · Unix ms, sorted'],
-    ['v8', 'v8 · custom'],
+    ['v6', t('v6 · time, sorted')],
+    ['v7', t('v7 · Unix ms, sorted')],
+    ['v8', t('v8 · custom')],
     ['guid', 'GUID'],
     ['ulid', 'ULID'],
 ];
 
-const qrContentLabels = { otp: 'Account', wifi: 'Network', custom: 'Text' };
+const qrContentLabels = { otp: t('Account'), wifi: t('Network'), custom: t('Text') };
 
 function toolIdFromHash(rawHash) {
     const normalized = (rawHash || '').trim();
@@ -1029,7 +1107,8 @@ function offerReplace(output) {
     replaceButton.type = 'button';
     // The reason the tab was opened, so it is the pane's primary action and comes first.
     replaceButton.className = 'btn primary';
-    replaceButton.innerHTML = '<svg class="i"><use href="#i-replace" /></svg>Replace Selection';
+    replaceButton.innerHTML =
+        '<svg class="i"><use href="#i-replace" /></svg>' + t('Replace Selection');
     replaceButton.addEventListener('click', () => {
         const text = 'value' in output ? output.value : output.textContent;
         host.postMessage({ type: 'transform.replace', text });
@@ -1092,13 +1171,14 @@ const quietStatuses = new Set(['Ready', 'Done', 'Cleared']);
 
 // Timestamp: one input read by wasm, which knows the formats; zones by name come
 // from the browser's tz database (Intl), which the wasm build doesn't carry.
-const timestampHelp =
-    'Unix time in s, ms, µs or ns · ISO 8601 · RFC 2822 · SQL · log lines · UUID, ULID, ObjectId · now - 1h30m, 3 days ago';
-
-boot();
+const timestampHelp = t(
+    'Unix time in s, ms, µs or ns · ISO 8601 · RFC 2822 · SQL · log lines · UUID, ULID, ObjectId · now - 1h30m, 3 days ago'
+);
 
 async function boot() {
+    translatePage();
     cacheElements();
+    initLanguage();
     initTabularControls();
     initTimestampControls();
     fillZoneSelect(elements.cronZone);
@@ -1109,7 +1189,7 @@ async function boot() {
     labelShortcuts();
     syncToolFromHash(true);
     selectTool(state.currentTool);
-    setStatus('Loading WebAssembly...', false);
+    setStatus(t('Loading WebAssembly...'), false);
     try {
         await initWasm();
         state.wasmReady = true;
@@ -1147,12 +1227,37 @@ async function boot() {
         host?.postMessage({ type: 'transform.ready' });
     } catch (err) {
         console.error(err);
-        setStatus(`Failed to load WebAssembly: ${err.message}`, true);
+        setStatus(t('Failed to load WebAssembly: {reason}', { reason: err.message }), true);
     }
+}
+
+function initLanguage() {
+    elements.language.value = lang;
+    let used = false;
+    for (const type of ['input', 'drop']) {
+        document.addEventListener(type, ({ target }) => {
+            used ||= target !== elements.language && target !== elements.toolSearch;
+        });
+    }
+    elements.language.addEventListener('change', () => {
+        if (used && !window.confirm(t('This reloads the page and clears what you typed. Go on?'))) {
+            elements.language.value = lang;
+            return;
+        }
+        try {
+            localStorage.setItem('transform.lang', elements.language.value);
+        } catch {
+            elements.language.value = lang;
+            setStatus(t('This browser lets no page save a choice, so the language stays'), true);
+            return;
+        }
+        location.reload();
+    });
 }
 
 function cacheElements() {
     elements.app = document.getElementById('app');
+    elements.language = document.getElementById('language');
     elements.navToggle = document.getElementById('navToggle');
     elements.toolSearch = document.getElementById('toolSearch');
     elements.toolGroups = document.getElementById('toolGroups');
@@ -1274,6 +1379,7 @@ function cacheElements() {
     elements.jwtControls = document.getElementById('jwtControls');
     elements.jwtAlgorithm = document.getElementById('jwtAlgorithm');
     elements.jwtSecret = document.getElementById('jwtSecret');
+    elements.jwtSecretNote = document.getElementById('jwtSecretNote');
     elements.pairOutputMeta = document.getElementById('pairOutputMeta');
     elements.urlQuerySection = document.getElementById('urlQuerySection');
     elements.urlQueryTable = document.getElementById('urlQueryTable');
@@ -1319,10 +1425,7 @@ function cacheElements() {
     elements.uaOS = document.getElementById('uaOS');
     elements.uaCount = document.getElementById('uaCount');
     elements.uaResults = document.getElementById('uaResults');
-    elements.sshTypeEd25519 = document.getElementById('sshTypeEd25519');
-    elements.sshTypeRsa = document.getElementById('sshTypeRsa');
-    elements.sshBitsWrap = document.getElementById('sshBitsWrap');
-    elements.sshBits = document.getElementById('sshBits');
+    elements.sshType = document.getElementById('sshType');
     elements.sshComment = document.getElementById('sshComment');
     elements.sshGenerate = document.getElementById('sshGenerate');
     elements.sshFingerprint = document.getElementById('sshFingerprint');
@@ -1479,6 +1582,12 @@ function cacheElements() {
     elements.cryptoKey = document.getElementById('cryptoKey');
     elements.cryptoGenerateKey = document.getElementById('cryptoGenerateKey');
     elements.cryptoNonceWrap = document.getElementById('cryptoNonceWrap');
+    elements.cryptoPassword = document.getElementById('cryptoPassword');
+    elements.cryptoShowPassword = document.getElementById('cryptoShowPassword');
+    elements.cryptoPublicKey = document.getElementById('cryptoPublicKey');
+    elements.cryptoPrivateKey = document.getElementById('cryptoPrivateKey');
+    elements.cryptoGeneratePair = document.getElementById('cryptoGeneratePair');
+    elements.cryptoHint = document.getElementById('cryptoHint');
     elements.cryptoNonce = document.getElementById('cryptoNonce');
     elements.cryptoText = document.getElementById('cryptoText');
     elements.cryptoInputLabel = document.getElementById('cryptoInputLabel');
@@ -1496,6 +1605,25 @@ function cacheElements() {
     elements.cryptoFileTable = document.getElementById('cryptoFileTable');
     elements.cryptoFileList = document.getElementById('cryptoFileList');
     elements.cryptoDownload = document.getElementById('cryptoDownload');
+    for (const id of [
+        'previewHtmlOptions',
+        'previewWidth',
+        'previewScripts',
+        'previewNetwork',
+        'previewSvgOptions',
+        'previewFit',
+        'previewBack',
+        'previewInput',
+        'previewInputMeta',
+        'previewClear',
+        'previewMeta',
+        'previewError',
+        'previewEmpty',
+        'previewStage',
+        'previewNote',
+    ]) {
+        elements[id] = document.getElementById(id);
+    }
     elements.certInput = document.getElementById('certInput');
     elements.certResults = document.getElementById('certResults');
     elements.certSummary = document.getElementById('certSummary');
@@ -1546,7 +1674,8 @@ function filterTools(query) {
             continue;
         }
         const meta = toolInfo[node.dataset.toolId];
-        const text = `${meta.label} ${meta.description || ''}`.toLowerCase();
+        const names = [meta.label, meta.description];
+        const text = [...names, ...names.map(source)].join(' ').toLowerCase();
         node.hidden = !words.every((word) => text.includes(word));
         titleKept ||= !node.hidden;
     }
@@ -1627,7 +1756,7 @@ function handleCopyButtons(event) {
 }
 
 function initCoderControls() {
-    elements.decodeVariant.innerHTML = `<option value="auto">Auto</option>${allEncodingVariants
+    elements.decodeVariant.innerHTML = `<option value="auto">${t('Auto')}</option>${allEncodingVariants
         .map(
             (variant) =>
                 `<option value="${variant.key}">${variant.group} · ${variant.label}</option>`
@@ -1788,11 +1917,13 @@ function bindUI() {
     elements.urlQueryTable?.addEventListener('click', handleUrlQueryTableClick);
     elements.urlQueryAdd?.addEventListener('click', () => addUrlQueryRow());
     elements.jwtAlgorithm?.addEventListener('change', () => {
+        renderJwtSecretNote();
         if (state.currentTool === 'coder-jwt') {
             runPairConversion('input');
         }
     });
     elements.jwtSecret?.addEventListener('input', () => {
+        renderJwtSecretNote();
         if (state.currentTool !== 'coder-jwt') return;
         // A pasted token is re-checked against the secret; a payload is re-signed.
         const source = state.pairLastSource === 'output' ? 'output' : 'input';
@@ -1851,7 +1982,7 @@ function bindUI() {
     elements.randomSymbolToggles?.addEventListener('click', handleRandomSymbolToggle);
     elements.randomGenerate?.addEventListener('click', runRandomGenerator);
     elements.randomCopyAll?.addEventListener('click', () =>
-        copyText(state.random.results.join('\n'), 'every string')
+        copyText(state.random.results.join('\n'), t('Copied every string'))
     );
     elements.asciiInput?.addEventListener('input', scheduleAscii);
     elements.asciiWidth?.addEventListener('input', scheduleAscii);
@@ -1901,8 +2032,9 @@ function bindUI() {
         event.target.value = '';
     });
     bindFileDrop(elements.qrParseDrop, addQrParseFiles);
-    elements.sshTypeEd25519?.addEventListener('click', () => setSshType('ed25519'));
-    elements.sshTypeRsa?.addEventListener('click', () => setSshType('rsa'));
+    bindChoice(elements.sshType, ({ type }) => {
+        state.ssh.type = type;
+    });
     elements.sshGenerate?.addEventListener('click', runSshGenerator);
     elements.sshSavePublic?.addEventListener('click', () => saveSshKey('public'));
     elements.sshSavePrivate?.addEventListener('click', () => saveSshKey('private'));
@@ -1923,18 +2055,25 @@ function bindUI() {
     elements.kdfAlgoBcrypt?.addEventListener('click', () => setKdfAlgorithm('bcrypt'));
     elements.kdfAlgoArgon?.addEventListener('click', () => setKdfAlgorithm('argon2'));
     elements.kdfGenerate?.addEventListener('click', runKdfHash);
-    elements.kdfShowPassword?.addEventListener('click', toggleKdfPassword);
+    elements.kdfShowPassword?.addEventListener('click', () =>
+        togglePassword(elements.kdfPassword, elements.kdfShowPassword)
+    );
     elements.kdfPassword?.addEventListener('input', scheduleKdfVerify);
     elements.kdfVerifyHash?.addEventListener('input', scheduleKdfVerify);
     elements.cryptoDirEncrypt?.addEventListener('click', () => setCryptoDirection('encrypt'));
     elements.cryptoDirDecrypt?.addEventListener('click', () => setCryptoDirection('decrypt'));
     elements.cryptoModeText?.addEventListener('click', () => setCryptoInputMode('text'));
     elements.cryptoModeFile?.addEventListener('click', () => setCryptoInputMode('files'));
-    elements.cryptoAlgorithm?.addEventListener('change', handleCryptoKeyChange);
+    elements.cryptoAlgorithm?.addEventListener('change', handleCryptoAlgorithmChange);
     elements.cryptoRun?.addEventListener('click', runCrypto);
     elements.cryptoGenerateKey?.addEventListener('click', seedCryptoKey);
     elements.cryptoKey?.addEventListener('input', handleCryptoKeyChange);
     elements.cryptoNonce?.addEventListener('input', handleCryptoKeyChange);
+    elements.cryptoPrivateKey?.addEventListener('input', handleCryptoKeyChange);
+    elements.cryptoShowPassword?.addEventListener('click', () =>
+        togglePassword(elements.cryptoPassword, elements.cryptoShowPassword)
+    );
+    elements.cryptoGeneratePair?.addEventListener('click', seedCryptoPair);
     elements.cryptoInput?.addEventListener('input', handleCryptoInput);
     elements.cryptoSaveText?.addEventListener('click', saveCryptoText);
     elements.cryptoFile?.addEventListener('change', (event) => {
@@ -1989,6 +2128,34 @@ function bindUI() {
     elements.diffCopy?.addEventListener('click', copyDiffPatch);
     elements.diffOutput?.addEventListener('click', expandDiffGap);
 
+    elements.previewInput.addEventListener('input', () => {
+        clearTimeout(state.preview.timer);
+        state.preview.timer = setTimeout(renderPreview, 200);
+    });
+    bindFileDrop(elements.previewInput, async ([file]) => {
+        elements.previewInput.value = await file.text();
+        renderPreview();
+    });
+    elements.previewClear.addEventListener('click', () => {
+        elements.previewInput.value = '';
+        renderPreview();
+        elements.previewInput.focus();
+    });
+    elements.previewScripts.addEventListener('change', renderPreview);
+    elements.previewNetwork.addEventListener('change', renderPreview);
+    bindChoice(elements.previewWidth, (data) => {
+        state.preview.width = Number(data.width);
+        sizePreviewFrame();
+    });
+    bindChoice(elements.previewFit, (data) => {
+        state.preview.fit = data.fit === 'true';
+        sizePreviewPicture();
+    });
+    bindChoice(elements.previewBack, (data) => {
+        state.preview.back = data.back;
+        elements.previewStage.dataset.back = data.back;
+    });
+    new ResizeObserver(sizePreviewFrame).observe(elements.previewStage);
     elements.certInput?.addEventListener('input', scheduleCertInspector);
     elements.certSample?.addEventListener('click', () => {
         elements.certInput.value = sampleCertificateChain.trim();
@@ -2001,7 +2168,7 @@ function ensureConverterMode() {
     const from = elements.from?.value || '';
     const to = elements.to?.value || '';
     if (!supportedFormats.has(from) || !supportedFormats.has(to)) {
-        setStatus('Unsupported format', true);
+        setStatus(t('Unsupported format'), true);
         return false;
     }
     updateConverterLabels(from, to);
@@ -2010,10 +2177,12 @@ function ensureConverterMode() {
 }
 
 function updateConverterLabels(from, to) {
-    if (elements.inputLabel) elements.inputLabel.textContent = from || 'Input';
-    if (elements.outputLabel) elements.outputLabel.textContent = to || 'Output';
+    if (elements.inputLabel) elements.inputLabel.textContent = from || t('Input');
+    if (elements.outputLabel) elements.outputLabel.textContent = to || t('Output');
     if (elements.outputEmptyTitle) {
-        elements.outputEmptyTitle.textContent = `${to || 'The result'} appears here as you type`;
+        elements.outputEmptyTitle.textContent = t('{format} appears here as you type', {
+            format: to || t('The result'),
+        });
     }
     if (elements.input) {
         elements.input.placeholder = samples[from] || elements.input.placeholder;
@@ -2031,7 +2200,7 @@ function setFormatMode(mode) {
     }
     if (elements.toolDesc && state.currentTool === 'format') {
         elements.toolDesc.textContent = files
-            ? 'Parquet, Avro, Arrow IPC, CSV, TSV and JSON files, converted in the browser'
+            ? t('Parquet, Avro, Arrow IPC, CSV, TSV and JSON files, converted in the browser')
             : toolInfo.format.description;
     }
 }
@@ -2088,7 +2257,7 @@ function scheduleConvert(immediate = false) {
 
 function lineCount(text) {
     const lines = text ? text.split('\n').length : 0;
-    return lines === 1 ? '1 line' : lines ? `${lines} lines` : '';
+    return lines ? formatCount(lines, 'line') : '';
 }
 
 function showConverterOutput(text) {
@@ -2104,7 +2273,7 @@ function showConverterOutput(text) {
 function convert() {
     if (state.currentTool !== 'format') return;
     if (!state.wasmReady) {
-        setStatus('Waiting for WebAssembly...', true);
+        setStatus(t('Waiting for WebAssembly...'), true);
         return;
     }
     const from = elements.from?.value || '';
@@ -2120,7 +2289,7 @@ function convert() {
         setStatus('');
     } catch (err) {
         showConverterOutput('');
-        setStatus(`${err?.message || err}`, true);
+        setStatus(say(err), true);
     }
 }
 
@@ -2142,7 +2311,7 @@ function readFileAsBytes(file) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(new Uint8Array(reader.result || new ArrayBuffer(0)));
-        reader.onerror = () => reject(reader.error || new Error('Failed to read file'));
+        reader.onerror = () => reject(reader.error || new Error(t('Failed to read file')));
         reader.readAsArrayBuffer(file);
     });
 }
@@ -2167,7 +2336,7 @@ async function handleTabularFiles(files) {
     } catch (err) {
         console.error(err);
         state.tabular.files = [];
-        setTabularStatus(`Couldn't read the files: ${err?.message || err}`);
+        setTabularStatus(t("Couldn't read the files: {reason}", { reason: say(err) }));
     }
     renderTabularFiles();
 }
@@ -2209,11 +2378,10 @@ function renderTabularFiles() {
     if (elements.tabularConvert) {
         const { converting } = state.tabular;
         elements.tabularConvert.disabled = !files.length || converting;
-        elements.tabularConvert.firstChild.textContent = converting
-            ? 'Converting… '
-            : files.length > 1
-              ? `Convert ${files.length} files `
-              : 'Convert ';
+        let label = t('Convert');
+        if (converting) label = t('Converting…');
+        else if (files.length > 1) label = t('Convert {count} files', { count: files.length });
+        elements.tabularConvert.firstChild.textContent = `${label} `;
     }
     if (elements.tabularDownload) {
         // One file is saved from its row; Save all is for a batch.
@@ -2224,13 +2392,13 @@ function renderTabularFiles() {
     elements.tabularFileList.innerHTML = files
         .map((file, index) => {
             const { result, error } = file;
-            let outcome = '<td class="meta">Ready</td>';
+            let outcome = `<td class="meta">${t('Ready')}</td>`;
             if (error) outcome = `<td class="error">${escapeHTML(error)}</td>`;
             else if (result) {
                 outcome = `<td class="ok">${escapeHTML(result.name)} · ${formatByteSize(result.blob.size)}</td>`;
             }
             const save = result
-                ? `<button class="icon-btn" type="button" title="Save" data-save-index="${index}"><svg class="i"><use href="#i-save" /></svg></button>`
+                ? `<button class="icon-btn" type="button" title="${t('Save')}" data-save-index="${index}"><svg class="i"><use href="#i-save" /></svg></button>`
                 : '';
             const rows = result ? result.rowCount.toLocaleString() : '';
             return `<tr><td>${escapeHTML(file.name)}</td><td>${rows}</td><td>${formatByteSize(file.size)}</td>${outcome}<td>${save}</td></tr>`;
@@ -2241,7 +2409,7 @@ function renderTabularFiles() {
 // Each file stands alone: one that fails says why in its row and the rest still convert.
 async function handleTabularConvert() {
     if (!state.wasmReady) {
-        setTabularStatus('WebAssembly is not ready yet');
+        setTabularStatus(t('WebAssembly is not ready yet'));
         return;
     }
     const from = elements.tabularFrom?.value || state.tabular.from;
@@ -2271,7 +2439,7 @@ async function handleTabularConvert() {
             result.free();
         } catch (err) {
             file.result = null;
-            file.error = `${err?.message || err}`;
+            file.error = say(err);
         }
         renderTabularFiles();
     }
@@ -2289,12 +2457,12 @@ function handleTabularDownload() {
 function handleFormatField(target, formatName, minify) {
     if (!target || state.currentTool !== 'format') return;
     if (!formatName || !supportedFormats.has(formatName)) {
-        setStatus('Unsupported format', true);
+        setStatus(t('Unsupported format'), true);
         return;
     }
     if (!target.value.trim()) return;
     if (!state.wasmReady) {
-        setStatus('Waiting for WebAssembly...', true);
+        setStatus(t('Waiting for WebAssembly...'), true);
         return;
     }
     try {
@@ -2303,7 +2471,7 @@ function handleFormatField(target, formatName, minify) {
         showConverterOutput(elements.output?.value || '');
         setStatus('');
     } catch (err) {
-        setStatus(`${err?.message || err}`, true);
+        setStatus(say(err), true);
     }
 }
 
@@ -2328,7 +2496,7 @@ function selectTool(toolId) {
         stopTotpTimer();
     }
     if (!implementedTools.has(toolId)) {
-        setStatus("This tool isn't wired up in this build.", true);
+        setStatus(t("This tool isn't wired up in this build."), true);
     } else {
         setStatus('Ready', false);
     }
@@ -2378,6 +2546,8 @@ function selectTool(toolId) {
         activateCryptoTool();
     } else if (isCertTool(toolId)) {
         activateCertTool();
+    } else if (toolId === 'preview') {
+        elements.previewInput.focus();
     } else if (isDiffTool(toolId)) {
         activateDiffTool();
     }
@@ -2399,7 +2569,7 @@ function updateToolButtons() {
 
 function setStatus(message, isError) {
     if (!elements.status) return;
-    const text = (message || '').replace(/^⚠️\s*/, '');
+    const text = message || '';
     elements.status.textContent = !isError && quietStatuses.has(text) ? '' : text;
     elements.status.classList.toggle('error', Boolean(isError));
 }
@@ -2438,7 +2608,7 @@ function renderCoderSource() {
     elements.coderModeFile.setAttribute('aria-pressed', String(file));
     elements.coderInput.hidden = file;
     elements.coderFilePane.hidden = !file;
-    elements.coderInputLabel.textContent = file ? 'File' : 'Text';
+    elements.coderInputLabel.textContent = file ? t('File') : t('Text');
     elements.coderDrop.classList.toggle('compact', Boolean(state.coder.fileBytes));
     renderCoderInputMeta();
 }
@@ -2452,7 +2622,7 @@ function renderCoderInputMeta() {
         return;
     }
     const text = elements.coderInput.value;
-    elements.coderInputMeta.textContent = text ? `${utf8ToBytes(text).length} bytes` : '';
+    elements.coderInputMeta.textContent = text ? formatCount(utf8ToBytes(text).length, 'byte') : '';
 }
 
 async function loadCoderFile(file) {
@@ -2497,7 +2667,7 @@ function runCoder() {
             renderHashResults(normalizeMapResult(hashDigests(text, bytes)));
         }
     } catch (err) {
-        elements.coderResults.innerHTML = `<p class="notice">${escapeHTML(String(err?.message || err))}</p>`;
+        elements.coderResults.innerHTML = `<p class="notice">${escapeHTML(say(err))}</p>`;
     }
 }
 
@@ -2511,15 +2681,12 @@ function renderCoderEmpty() {
     const what =
         state.coderMode === 'decode'
             ? [
-                  'Paste encoded text',
-                  'Base16, Base32, Base64, Base85 or Base91 · read automatically',
+                  t('Paste encoded text'),
+                  t('Base16, Base32, Base64, Base85 or Base91 · read automatically'),
               ]
             : state.coder.inputMode === 'file'
-              ? ['Drop a file on the left', 'Its bytes are read here, never uploaded']
-              : [
-                    `${coderPanes[state.coderMode].result} appear here as you type`,
-                    'or switch to File for binary input',
-                ];
+              ? [t('Drop a file on the left'), t('Its bytes are read here, never uploaded')]
+              : [coderPanes[state.coderMode].empty, t('or switch to File for binary input')];
     elements.coderResults.innerHTML = `<div class="empty"><strong>${what[0]}</strong><span>${what[1]}</span></div>`;
 }
 
@@ -2528,7 +2695,7 @@ function renderCoderGroups(groups) {
         .filter((group) => group.rows.length)
         .map(
             (group) =>
-                `<h2 class="group-title">${escapeHTML(group.title)}</h2><ul class="kv">${group.rows
+                `<h2 class="group-title">${escapeHTML(group.title)}${group.caution ? `<span class="caution"><svg class="i" aria-hidden="true"><use href="#i-alert" /></svg>${escapeHTML(group.caution)}</span>` : ''}</h2><ul class="kv">${group.rows
                     .map(([label, value]) => renderKvRow(label, value))
                     .join('')}</ul>`
         )
@@ -2599,7 +2766,9 @@ function decodeAuto(text) {
     }
     if (binary) return binary;
     throw new Error(
-        'Not Base16, Base32 or Base64, and not Base85 or Base91 of text: pick the encoding to decode binary'
+        t(
+            'Not Base16, Base32 or Base64, and not Base85 or Base91 of text: pick the encoding to decode binary'
+        )
     );
 }
 
@@ -2610,11 +2779,13 @@ function renderDecodeResult(text) {
     const info = encodingVariantMap.get(key);
     const decoded = readableText(bytes);
     state.coder.decodedBytes = bytes;
-    elements.coderResultMeta.textContent = `${choice === 'auto' ? 'read as ' : ''}${info.group} · ${info.label} · ${formatCount(bytes.length, 'byte')}`;
+    const encoding = `${info.group} · ${info.label} · ${formatCount(bytes.length, 'byte')}`;
+    elements.coderResultMeta.textContent =
+        choice === 'auto' ? t('read as {encoding}', { encoding }) : encoding;
     elements.coderResultActions.hidden = false;
     elements.coderResultActions.querySelector('[data-copy-from]').hidden = decoded === null;
     if (decoded === null) {
-        elements.coderResults.innerHTML = `<div class="empty"><strong>Binary data, ${formatBytes(bytes.length)}</strong><span>Not text: save it as a file</span></div>`;
+        elements.coderResults.innerHTML = `<div class="empty"><strong>${t('Binary data, {size}', { size: formatBytes(bytes.length) })}</strong><span>${t('Not text: save it as a file')}</span></div>`;
         return;
     }
     setEditorText(elements.coderOutput, decoded);
@@ -2644,12 +2815,13 @@ function encodeDigest(hexValue) {
 function renderHashResults(map) {
     const fromFile = state.coder.inputMode === 'file';
     const meta = [];
-    if (state.hashUseHmac) meta.push('HMAC with the key above');
-    if (!fromFile && !elements.coderInput.value) meta.push('of empty input');
+    if (state.hashUseHmac) meta.push(t('HMAC with the key above'));
+    if (!fromFile && !elements.coderInput.value) meta.push(t('of empty input'));
     elements.coderResultMeta.textContent = meta.join(' · ');
     renderCoderGroups(
         hashGroups.map((group) => ({
             title: group.label,
+            caution: state.hashUseHmac ? '' : group.caution,
             rows: group.keys
                 .filter((key) => typeof map?.[key] === 'string')
                 .map((key) => [hashLabels[key] || key, encodeDigest(map[key])]),
@@ -2678,7 +2850,7 @@ function toBase64(bytes, stripPadding) {
 }
 
 function formatCount(count, noun) {
-    return `${count} ${noun}${count === 1 ? '' : 's'}`;
+    return t(count === 1 ? `{count} ${noun}` : `{count} ${noun}s`, { count });
 }
 
 function isUUIDTool(toolId) {
@@ -2773,14 +2945,14 @@ function activatePairTool(toolId) {
     elements.jwtAlgorithm?.querySelector('[data-foreign]')?.remove();
     const config = pairToolConfigs[toolId];
     if (!config) {
-        setStatus("This tool isn't wired up in this build.", true);
+        setStatus(t("This tool isn't wired up in this build."), true);
         return;
     }
     if (elements.pairInputLabel) {
-        elements.pairInputLabel.textContent = config.inputLabel || 'Encode';
+        elements.pairInputLabel.textContent = config.inputLabel || t('Encode');
     }
     if (elements.pairOutputLabel) {
-        elements.pairOutputLabel.textContent = config.outputLabel || 'Decode';
+        elements.pairOutputLabel.textContent = config.outputLabel || t('Decode');
     }
     if (elements.pairInputHint) {
         elements.pairInputHint.textContent = config.inputHint || '';
@@ -2818,6 +2990,7 @@ function activatePairTool(toolId) {
         resetUrlQueryState();
     }
     updatePairMeta(null);
+    renderJwtSecretNote();
     setStatus('Ready', false);
 }
 
@@ -2831,11 +3004,27 @@ function showJwtAlgorithm(algorithm) {
     if (!select) return;
     select.querySelector('[data-foreign]')?.remove();
     if (!jwtSignable.has(algorithm)) {
-        const option = new Option(`${algorithm} (can't sign here)`, algorithm);
+        const option = new Option(t("{algorithm} (can't sign here)", { algorithm }), algorithm);
         option.dataset.foreign = '';
         select.add(option);
     }
     select.value = algorithm;
+    renderJwtSecretNote();
+}
+
+// RFC 7518 §3.2: a key at least as long as the hash. Anyone holding a token can try
+// secrets against it on their own machine, so a short one does not stay secret.
+const jwtSecretBytes = { HS256: 32, HS384: 48, HS512: 64 };
+
+function renderJwtSecretNote() {
+    const algorithm = elements.jwtAlgorithm.value;
+    const need = jwtSecretBytes[algorithm];
+    const size = utf8ToBytes(elements.jwtSecret.value).length;
+    elements.jwtSecretNote.hidden = !size || !(size < need);
+    elements.jwtSecretNote.lastElementChild.textContent = t(
+        '{algorithm} asks for a secret of at least {need} bytes; this one has {size}. A short one can be guessed from any token it signed.',
+        { algorithm, need, size }
+    );
 }
 
 // Safari takes seconds to wrap megabytes without a space in them.
@@ -2850,7 +3039,8 @@ function wrapUnlessHuge(field) {
         const next = gap.exec(text);
         huge = !next || next.index - from >= hugeWord;
     }
-    field.classList.toggle('one-line', huge);
+    // An age file already has its line breaks.
+    field.classList.toggle('one-line', huge || text.startsWith('-----BEGIN AGE'));
 }
 
 function setEditorText(field, text) {
@@ -2880,11 +3070,11 @@ function runPairConversion(source) {
     if (!isPairTool(state.currentTool)) return;
     const config = pairToolConfigs[state.currentTool];
     if (!config) {
-        setStatus("This tool isn't wired up in this build.", true);
+        setStatus(t("This tool isn't wired up in this build."), true);
         return;
     }
     if (!state.wasmReady) {
-        setStatus('Waiting for WebAssembly...', true);
+        setStatus(t('Waiting for WebAssembly...'), true);
         return;
     }
     state.pairLastSource = source;
@@ -2911,7 +3101,7 @@ function runPairConversion(source) {
             // The last good decode would read as the answer to this input.
             setPairField(elements.pairInput, '');
             resetUrlQueryState();
-            setStatus(`⚠️ ${err?.message || err}`, true);
+            setStatus(say(err), true);
         }
         return;
     }
@@ -2929,7 +3119,7 @@ function runPairConversion(source) {
             if (!secret.trim()) {
                 setPairField(elements.pairOutput, '');
                 updatePairMeta(null);
-                setStatus('Secret is required', true);
+                setStatus(t('Secret is required'), true);
                 return;
             }
             const algorithm = elements.jwtAlgorithm?.value || 'HS256';
@@ -2937,7 +3127,10 @@ function runPairConversion(source) {
                 setPairField(elements.pairOutput, '');
                 updatePairMeta(null);
                 setStatus(
-                    `This page can't sign ${algorithm}: pick HS256, HS384 or HS512 to sign the payload`,
+                    t(
+                        "This page can't sign {algorithm}: pick HS256, HS384 or HS512 to sign the payload",
+                        { algorithm }
+                    ),
                     true
                 );
                 return;
@@ -2950,7 +3143,7 @@ function runPairConversion(source) {
                 setStatus('Done', false);
             } catch (err) {
                 setPairField(elements.pairOutput, '');
-                setStatus(`⚠️ ${err?.message || err}`, true);
+                setStatus(say(err), true);
             }
             return;
         }
@@ -2966,14 +3159,14 @@ function runPairConversion(source) {
             showJwtAlgorithm(info.algorithm || 'none');
             updatePairMeta(info);
             if (info.verified === false) {
-                setStatus('⚠️ The signature does not match this secret', true);
+                setStatus(t('The signature does not match this secret'), true);
             } else {
                 setStatus('Done', false);
             }
         } catch (err) {
             setPairField(elements.pairInput, '');
             updatePairMeta(null);
-            setStatus(`⚠️ ${err?.message || err}`, true);
+            setStatus(say(err), true);
         }
         return;
     }
@@ -2989,7 +3182,7 @@ function runPairConversion(source) {
                 setPairField(elements.pairOutput, html || '');
                 setStatus('Done', false);
             } catch (err) {
-                setStatus(`⚠️ ${err?.message || err}`, true);
+                setStatus(say(err), true);
             }
             return;
         }
@@ -3003,11 +3196,11 @@ function runPairConversion(source) {
             setPairField(elements.pairInput, markdown || '');
             setStatus('Done', false);
         } catch (err) {
-            setStatus(`⚠️ ${err?.message || err}`, true);
+            setStatus(say(err), true);
         }
         return;
     }
-    setStatus("This tool isn't wired up in this build.", true);
+    setStatus(t("This tool isn't wired up in this build."), true);
 }
 
 // Query editor helpers keep the URL Encode textarea, table, and encoded output aligned.
@@ -3103,7 +3296,7 @@ function buildUrlFromState() {
 function renderUrlEncodeOutput(rawInput) {
     state.pairLastSource = 'input';
     if (!state.wasmReady) {
-        setStatus('Waiting for WebAssembly...', true);
+        setStatus(t('Waiting for WebAssembly...'), true);
         return;
     }
     if (!rawInput) {
@@ -3116,7 +3309,7 @@ function renderUrlEncodeOutput(rawInput) {
         setPairField(elements.pairOutput, encoded);
         setStatus('Done', false);
     } catch (err) {
-        setStatus(`⚠️ ${err?.message || err}`, true);
+        setStatus(say(err), true);
     }
 }
 
@@ -3137,12 +3330,12 @@ function renderUrlQueryTable() {
     elements.urlQueryTable.innerHTML = params
         .map(
             (param, index) => `<div class="param" data-index="${index}">
-    <input class="input mono" data-field="key" placeholder="key" aria-label="Name" value="${escapeAttr(param?.key || '')}" />
+    <input class="input mono" data-field="key" placeholder="${t('key')}" aria-label="${t('Name')}" value="${escapeAttr(param?.key || '')}" />
     <span class="meta">=</span>
-    <input class="input mono" data-field="value" placeholder="value" aria-label="Value" value="${escapeAttr(param?.value || '')}" />
-    <button class="icon-btn" type="button" data-action="up" title="Move up"${index === 0 ? ' disabled' : ''}>${icon('up')}</button>
-    <button class="icon-btn" type="button" data-action="down" title="Move down"${index === params.length - 1 ? ' disabled' : ''}>${icon('down')}</button>
-    <button class="icon-btn" type="button" data-action="delete" title="Remove">${icon('clear')}</button>
+    <input class="input mono" data-field="value" placeholder="${t('value')}" aria-label="${t('Value')}" value="${escapeAttr(param?.value || '')}" />
+    <button class="icon-btn" type="button" data-action="up" title="${t('Move up')}"${index === 0 ? ' disabled' : ''}>${icon('up')}</button>
+    <button class="icon-btn" type="button" data-action="down" title="${t('Move down')}"${index === params.length - 1 ? ' disabled' : ''}>${icon('down')}</button>
+    <button class="icon-btn" type="button" data-action="delete" title="${t('Remove')}">${icon('clear')}</button>
 </div>`
         )
         .join('');
@@ -3227,15 +3420,17 @@ function updatePairMeta(info) {
     }
     const sections = [];
     if (info.header) {
-        sections.push(`Header:\n${info.header}`);
+        sections.push(`${t('Header:')}\n${info.header}`);
     }
     if (info.signature) {
         const hmac = /^HS(256|384|512)$/.test(info.algorithm || '');
-        let check = `not checked: ${info.algorithm || 'this algorithm'} needs the issuer's public key`;
-        if (info.verified === true) check = 'valid for this secret';
-        else if (info.verified === false) check = 'does NOT match this secret';
-        else if (hmac) check = 'not checked: enter the secret to verify it';
-        sections.push(`Signature (${check}):\n${info.signature}`);
+        let check = t("not checked: {algorithm} needs the issuer's public key", {
+            algorithm: info.algorithm || t('this algorithm'),
+        });
+        if (info.verified === true) check = t('valid for this secret');
+        else if (info.verified === false) check = t('does NOT match this secret');
+        else if (hmac) check = t('not checked: enter the secret to verify it');
+        sections.push(`${t('Signature ({check}):', { check })}\n${info.signature}`);
     }
     elements.pairOutputMeta.textContent = sections.join('\n\n');
     elements.pairOutputMeta.hidden = sections.length === 0;
@@ -3265,7 +3460,7 @@ function runNumberConversion(base) {
     const field = elements[fieldName];
     if (!field) return;
     if (!state.wasmReady) {
-        setStatus('Waiting for WebAssembly...', true);
+        setStatus(t('Waiting for WebAssembly...'), true);
         return;
     }
     const value = field.value;
@@ -3309,7 +3504,7 @@ function runNumberConversion(base) {
                 input.value = '';
             });
         state.numberSyncing = false;
-        setStatus(`⚠️ ${err?.message || err}`, true);
+        setStatus(say(err), true);
     }
 }
 
@@ -3328,7 +3523,7 @@ function runUnitConversion(unitKey) {
     const field = elements[fieldId];
     if (!field) return;
     if (!state.wasmReady) {
-        setStatus('Waiting for WebAssembly...', true);
+        setStatus(t('Waiting for WebAssembly...'), true);
         return;
     }
     const value = field.value;
@@ -3352,7 +3547,7 @@ function runUnitConversion(unitKey) {
     } catch (err) {
         state.unitSyncing = false;
         clearUnitFields(field);
-        setStatus(`⚠️ ${err?.message || err}`, true);
+        setStatus(say(err), true);
     }
 }
 
@@ -3376,13 +3571,13 @@ function renderIPv4Empty(message) {
     if (!elements.ipv4Results) return;
     elements.ipv4Results.innerHTML = message
         ? `<p class="notice">${escapeHTML(message)}</p>`
-        : `<div class="empty"><strong>Type an address, a block or a range</strong><span>192.168.0.1 · 10.0.0.0/8 · 10.0.0.1-10.0.0.9 · 2001:db8::/32</span></div>`;
+        : `<div class="empty"><strong>${t('Type an address, a block or a range')}</strong><span>192.168.0.1 · 10.0.0.0/8 · 10.0.0.1-10.0.0.9 · 2001:db8::/32</span></div>`;
 }
 
 function runIPv4Conversion() {
     if (!isIPv4Tool(state.currentTool)) return;
     if (!state.wasmReady) {
-        setStatus('Waiting for WebAssembly...', true);
+        setStatus(t('Waiting for WebAssembly...'), true);
         return;
     }
     const value = elements.ipv4Input?.value.trim() || '';
@@ -3393,7 +3588,7 @@ function runIPv4Conversion() {
     try {
         renderIPv4Results(ipv4_info(value) || {});
     } catch (err) {
-        renderIPv4Empty(`${err?.message || err}`);
+        renderIPv4Empty(say(err));
     }
 }
 
@@ -3406,16 +3601,16 @@ function renderIPv4Results(data) {
             .map(([label, value]) => renderKvRow(label, value))
             .join('');
     const address = rows([
-        ['Version', data.version],
-        ['Type', data.type],
-        ['Standard', data.standard],
-        ['Integer', data.integer],
-        ['Expanded', data.expanded],
-        ['Compressed', data.compressed],
-        ['IPv6 mapped', data.ipv6Mapped],
-        ['3-part', data.threePart],
-        ['2-part', data.twoPart],
-        ['Binary', data.binary],
+        [t('Version'), data.version],
+        [t('Type'), data.type && say(data.type)],
+        [t('ip|Standard'), data.standard && say(data.standard)],
+        [t('Integer'), data.integer],
+        [t('Expanded'), data.expanded],
+        [t('Compressed'), data.compressed],
+        [t('IPv6 mapped'), data.ipv6Mapped],
+        [t('3-part'), data.threePart],
+        [t('2-part'), data.twoPart],
+        [t('Binary'), data.binary],
     ]);
     const range =
         data.rangeStart || data.rangeEnd
@@ -3423,21 +3618,21 @@ function renderIPv4Results(data) {
             : '';
     const network = rows([
         ['CIDR', data.cidr],
-        ['Mask', data.mask],
-        ['Mask (binary)', data.maskBinary],
-        ['Network', data.network],
-        ['Broadcast', data.broadcast],
-        ['Range', range],
-        ['Addresses', data.total],
-        ['Host bits', data.hostBits],
+        [t('Mask'), data.mask],
+        [t('Mask (binary)'), data.maskBinary],
+        [t('ip|Network'), data.network],
+        [t('Broadcast'), data.broadcast],
+        [t('ip|Range'), range],
+        [t('Addresses'), data.total],
+        [t('Host bits'), data.hostBits],
     ]);
     if (!address && !network) {
-        renderIPv4Empty('Not an address, block or range this tool can read');
+        renderIPv4Empty(t('Not an address, block or range this tool can read'));
         return;
     }
     const group = (title, body) =>
         body ? `<div><h2 class="group-title">${title}</h2><ul class="kv">${body}</ul></div>` : '';
-    elements.ipv4Results.innerHTML = `<div class="groups">${group('Address', address)}${group('Network', network)}</div>`;
+    elements.ipv4Results.innerHTML = `<div class="groups">${group(t('Address'), address)}${group(t('Network'), network)}</div>`;
 }
 
 // A whole file's encoding runs to megabytes: the row shows its start, Copy takes all of it.
@@ -3450,13 +3645,13 @@ function renderKvRow(label, value, note = '') {
     const rest = (length ?? text.length) - kvPreviewLimit;
     const shown =
         rest > 0
-            ? `${escapeHTML(text.slice(0, kvPreviewLimit))}<span class="more">… ${rest.toLocaleString('en')} more characters</span>`
+            ? `${escapeHTML(text.slice(0, kvPreviewLimit))}<span class="more">${t('… {count} more characters', { count: rest.toLocaleString(lang) })}</span>`
             : escapeHTML(text);
     const sub = note ? `<small>${escapeHTML(note)}</small>` : '';
     const copy = encoding
         ? `data-copy-encoding="${encoding}"`
         : `data-copy-text="${escapeAttr(text)}"`;
-    return `<li><span class="k">${escapeHTML(label)}${sub}</span><span class="v">${shown}</span><button class="icon-btn" type="button" title="Copy ${escapeAttr(label)}" ${copy}><svg class="i"><use href="#i-copy" /></svg></button></li>`;
+    return `<li><span class="k">${escapeHTML(label)}${sub}</span><span class="v">${shown}</span><button class="icon-btn" type="button" title="${escapeAttr(t('Copy {name}', { name: label }))}" ${copy}><svg class="i"><use href="#i-copy" /></svg></button></li>`;
 }
 
 function renderWatermarkControls() {
@@ -3516,7 +3711,7 @@ function buildWatermarkPayload() {
     const mark = state.image.watermark;
     if (!mark.enabled) return null;
     const text = (elements.watermarkText?.value || '').trim();
-    if (!text) throw new Error('Type the watermark text first');
+    if (!text) throw new Error(t('Type the watermark text first'));
     return {
         mask: drawWatermarkMask(text, mark.fontSize || 32),
         opacity: (mark.opacity || 0) / 100,
@@ -3560,7 +3755,7 @@ async function decodeImageInBrowser(bytes, name) {
             colorSpaceConversion: 'none',
         });
     } catch {
-        throw new Error(`Couldn't decode ${name}: this browser can't read it as AVIF`);
+        throw new Error(t("Couldn't decode {name}: this browser can't read it as AVIF", { name }));
     }
     const canvas = document.createElement('canvas');
     canvas.width = bitmap.width;
@@ -3614,7 +3809,7 @@ async function handleImageFiles(files) {
         renderImageOptions(state.image.targetFormat || elements.imageTargetFormat?.value || 'webp');
     } catch (err) {
         console.error(err);
-        renderImageError(`Couldn't read the files: ${err?.message || err}`);
+        renderImageError(t("Couldn't read the files: {reason}", { reason: say(err) }));
     }
     renderImageFiles();
 }
@@ -3647,8 +3842,9 @@ function renderImageInputMeta() {
     elements.imageDrop?.classList.toggle('compact', files.length > 0);
     if (elements.imageConvert) {
         elements.imageConvert.disabled = !files.length;
-        elements.imageConvert.firstChild.textContent =
-            files.length > 1 ? `Convert ${files.length} images ` : 'Convert ';
+        const label =
+            files.length > 1 ? t('Convert {count} images', { count: files.length }) : t('Convert');
+        elements.imageConvert.firstChild.textContent = `${label} `;
     }
     if (elements.imageDownload) {
         // One image is saved from its row; Save all is for a batch.
@@ -3657,14 +3853,20 @@ function renderImageInputMeta() {
     }
     if (!elements.imageInputMeta) return;
     if (!files.length) {
-        elements.imageInputMeta.textContent = 'JPG, PNG, WebP or AVIF · nothing leaves this page';
+        elements.imageInputMeta.textContent = t(
+            'JPG, PNG, WebP or AVIF · nothing leaves this page'
+        );
         return;
     }
     const total = files.reduce((sum, file) => sum + (file.size || 0), 0);
+    const size = formatByteSize(total);
     elements.imageInputMeta.textContent =
         files.length === 1
-            ? `${files[0].name} · ${formatByteSize(total)} — drop another to replace it`
-            : `${files.length} images · ${formatByteSize(total)} — drop more to replace them`;
+            ? t('{name} · {size} — drop another to replace it', { name: files[0].name, size })
+            : t('{count} images · {size} — drop more to replace them', {
+                  count: files.length,
+                  size,
+              });
 }
 
 // The first image stands for the batch: its original beside its result.
@@ -3681,9 +3883,9 @@ function renderImageOriginalPreview() {
     });
     const url = URL.createObjectURL(blob);
     state.image.previewUrl = url;
-    elements.imageOriginalPreview.innerHTML = `<img src="${escapeAttr(url)}" alt="Original" />`;
+    elements.imageOriginalPreview.innerHTML = `<img src="${escapeAttr(url)}" alt="${t('image|Original')}" />`;
     const img = elements.imageOriginalPreview.querySelector('img');
-    const format = (state.image.detectedFormat || '').toUpperCase() || 'Unknown format';
+    const format = (state.image.detectedFormat || '').toUpperCase() || t('Unknown format');
     const describe = () => {
         if (!elements.imageOriginalMeta) return;
         const size = img.naturalWidth ? `${img.naturalWidth} × ${img.naturalHeight} · ` : '';
@@ -3697,12 +3899,11 @@ function renderImageOutput() {
     if (!elements.imageOutputPreview) return;
     const target = state.image.result;
     if (!target) {
-        elements.imageOutputPreview.innerHTML =
-            '<span class="meta">Convert to see the result</span>';
+        elements.imageOutputPreview.innerHTML = `<span class="meta">${t('Convert to see the result')}</span>`;
         if (elements.imageOutputMeta) elements.imageOutputMeta.textContent = '';
         return;
     }
-    elements.imageOutputPreview.innerHTML = `<img src="${escapeAttr(target.url)}" alt="Converted" />`;
+    elements.imageOutputPreview.innerHTML = `<img src="${escapeAttr(target.url)}" alt="${t('Converted')}" />`;
     if (elements.imageOutputMeta) {
         const { width, height, format, blob } = target;
         elements.imageOutputMeta.textContent = `${width} × ${height} · ${format.toUpperCase()} · ${formatByteSize(blob.size)}`;
@@ -3724,14 +3925,14 @@ function renderImageBatchList() {
     elements.imageBatchList.innerHTML = files
         .map((file, idx) => {
             const item = results[idx];
-            let outcome = '<td class="meta">Ready</td>';
+            let outcome = `<td class="meta">${t('Ready')}</td>`;
             if (item?.error) outcome = `<td class="error">${escapeHTML(item.error)}</td>`;
             else if (item?.result) {
                 const { downloadName, width, height, blob } = item.result;
                 outcome = `<td class="ok">${escapeHTML(downloadName)} · ${width} × ${height} · ${formatByteSize(blob.size)}</td>`;
             }
             const save = item?.result
-                ? `<button class="icon-btn" type="button" title="Save" data-image-download="${idx}"><svg class="i"><use href="#i-save" /></svg></button>`
+                ? `<button class="icon-btn" type="button" title="${t('Save')}" data-image-download="${idx}"><svg class="i"><use href="#i-save" /></svg></button>`
                 : '';
             return `<tr><td>${escapeHTML(file.name)}</td><td>${formatByteSize(file.size)}</td>${outcome}<td>${save}</td></tr>`;
         })
@@ -3812,7 +4013,7 @@ function handleImageOptionChange(event) {
 async function handleImageConvert() {
     if (!isImageTool(state.currentTool)) return;
     if (!state.wasmReady) {
-        setStatus('Waiting for WebAssembly...', true);
+        setStatus(t('Waiting for WebAssembly...'), true);
         return;
     }
     const files = state.image.files || [];
@@ -3823,7 +4024,7 @@ async function handleImageConvert() {
     try {
         watermark = buildWatermarkPayload();
     } catch (err) {
-        renderImageError(err?.message || 'Watermark settings are invalid');
+        renderImageError(say(err));
         return;
     }
     state.image.converting = true;
@@ -3832,8 +4033,11 @@ async function handleImageConvert() {
     clearImageResults();
     const optionsByFormat = structuredClone(state.image.optionsByFormat);
     for (const [idx, file] of files.entries()) {
-        elements.imageConvert.firstChild.textContent =
-            files.length > 1 ? `Converting ${idx + 1} of ${files.length}… ` : 'Converting… ';
+        const label =
+            files.length > 1
+                ? t('Converting {current} of {count}…', { current: idx + 1, count: files.length })
+                : t('Converting…');
+        elements.imageConvert.firstChild.textContent = `${label} `;
         await nextPaint();
         const item = await convertImage(file, target, optionsByFormat, watermark);
         // New files were dropped meanwhile.
@@ -3870,7 +4074,7 @@ async function convertImage(file, target, optionsByFormat, watermark) {
             result: { format, width, height, downloadName, blob, url: URL.createObjectURL(blob) },
         };
     } catch (err) {
-        return { error: `${err?.message || err}`, result: null };
+        return { error: say(err), result: null };
     }
 }
 
@@ -4038,7 +4242,7 @@ function activateUserAgentTool() {
         select.querySelector(`option[value="${CSS.escape(value)}"]`)?.textContent || value;
     elements.uaCount.textContent = agents.length
         ? formatCount(agents.length, 'string')
-        : 'None for this browser on this platform';
+        : t('None for this browser on this platform');
     elements.uaResults.innerHTML = agents
         .map((entry) =>
             renderKvRow(
@@ -4078,20 +4282,26 @@ function renderFingerprintFacts(facts = []) {
     const query = elements.fingerprintSearch.value.trim().toLowerCase();
     const shown = query
         ? facts.filter((fact) =>
-              `${fact.group} ${fact.label} ${fact.value}`.toLowerCase().includes(query)
+              [fact.group, fact.label, t(fact.group), t(fact.label), fact.value]
+                  .join(' ')
+                  .toLowerCase()
+                  .includes(query)
           )
         : facts;
     elements.fingerprintCount.textContent = query
-        ? `${shown.length} of ${formatCount(facts.length, 'signal')}`
+        ? t('{shown} of {all}', {
+              shown: shown.length,
+              all: formatCount(facts.length, 'signal'),
+          })
         : formatCount(facts.length, 'signal');
     if (!shown.length) {
-        elements.fingerprintGrid.innerHTML = `<div class="empty"><strong>Nothing matches “${escapeHTML(query)}”</strong></div>`;
+        elements.fingerprintGrid.innerHTML = `<div class="empty"><strong>${t('Nothing matches “{query}”', { query: escapeHTML(query) })}</strong></div>`;
         return;
     }
     elements.fingerprintGrid.innerHTML = [...groupFingerprintFacts(shown)]
         .map(
             ([group, list]) =>
-                `<section><h2 class="group-title">${escapeHTML(group)} <span class="meta">${list.length}</span></h2><ul class="kv">${list.map((fact) => renderKvRow(fact.label, fact.value)).join('')}</ul></section>`
+                `<section><h2 class="group-title">${escapeHTML(t(group))} <span class="meta">${list.length}</span></h2><ul class="kv">${list.map((fact) => renderKvRow(t(fact.label), fact.value)).join('')}</ul></section>`
         )
         .join('');
 }
@@ -4100,10 +4310,10 @@ function handleFingerprintCopyAll() {
     const text = [...groupFingerprintFacts(state.fingerprintFacts)]
         .map(
             ([group, list]) =>
-                `${group}\n${list.map((fact) => `  ${fact.label}: ${fact.value}`).join('\n')}`
+                `${t(group)}\n${list.map((fact) => `  ${t(fact.label)}: ${fact.value}`).join('\n')}`
         )
         .join('\n\n');
-    if (text) copyText(text, 'every signal');
+    if (text) copyText(text, t('Copied every signal'));
 }
 
 function collectFingerprintFacts() {
@@ -4128,8 +4338,8 @@ function collectFingerprintFacts() {
     add('Identity', 'Vendor', nav.vendor || '');
     add('Identity', 'Product', nav.product || '');
     add('Identity', 'App Version', nav.appVersion || '');
-    add('Identity', 'WebDriver', nav.webdriver === true ? 'Yes' : 'No');
-    add('Identity', 'On Line', nav.onLine === false ? 'No' : 'Yes');
+    add('Identity', 'WebDriver', nav.webdriver === true ? t('Yes') : t('No'));
+    add('Identity', 'On Line', nav.onLine === false ? t('No') : t('Yes'));
     add(
         'Identity',
         'Window Properties',
@@ -4144,8 +4354,8 @@ function collectFingerprintFacts() {
         }
     })();
     add('Identity', 'Error Stack Sig', stackProbe);
-    add('Identity', 'WebDriver', nav.webdriver === true ? 'Yes' : 'No');
-    add('Identity', 'On Line', nav.onLine === false ? 'No' : 'Yes');
+    add('Identity', 'WebDriver', nav.webdriver === true ? t('Yes') : t('No'));
+    add('Identity', 'On Line', nav.onLine === false ? t('No') : t('Yes'));
 
     // Locale / Time
     const langList = Array.isArray(nav.languages) ? nav.languages : [];
@@ -4179,7 +4389,7 @@ function collectFingerprintFacts() {
     if (typeof window !== 'undefined') {
         add('Hardware', 'Device Pixel Ratio', window.devicePixelRatio || '');
     }
-    add('Hardware', 'WebDriver', nav.webdriver === true ? 'Yes' : 'No');
+    add('Hardware', 'WebDriver', nav.webdriver === true ? t('Yes') : t('No'));
 
     // Screen
     const screenObj = typeof window !== 'undefined' ? window.screen : null;
@@ -4208,47 +4418,51 @@ function collectFingerprintFacts() {
     }
 
     // Storage / Capabilities
-    add('Capabilities', 'Cookies Enabled', nav.cookieEnabled ? 'Yes' : 'No');
-    add('Capabilities', 'LocalStorage', storageAvailable('localStorage') ? 'Yes' : 'No');
-    add('Capabilities', 'SessionStorage', storageAvailable('sessionStorage') ? 'Yes' : 'No');
-    add('Capabilities', 'IndexedDB', 'indexedDB' in window ? 'Yes' : 'No');
-    add('Capabilities', 'Service Worker', 'serviceWorker' in navigator ? 'Yes' : 'No');
+    add('Capabilities', 'Cookies Enabled', nav.cookieEnabled ? t('Yes') : t('No'));
+    add('Capabilities', 'LocalStorage', storageAvailable('localStorage') ? t('Yes') : t('No'));
+    add('Capabilities', 'SessionStorage', storageAvailable('sessionStorage') ? t('Yes') : t('No'));
+    add('Capabilities', 'IndexedDB', 'indexedDB' in window ? t('Yes') : t('No'));
+    add('Capabilities', 'Service Worker', 'serviceWorker' in navigator ? t('Yes') : t('No'));
     add(
         'Capabilities',
         'Notifications',
-        typeof Notification !== 'undefined' ? Notification.permission : 'Unavailable'
+        typeof Notification !== 'undefined' ? Notification.permission : t('Unavailable')
     );
     add(
         'Capabilities',
         'PDF Viewer Plugins',
         typeof nav.plugins?.length === 'number' ? nav.plugins.length : ''
     );
-    add('Capabilities', 'Save-Data', nav.connection?.saveData ? 'Yes' : 'No');
-    add('Capabilities', 'Clipboard API', 'clipboard' in navigator ? 'Yes' : 'No');
-    add('Capabilities', 'Gamepad API', navigator.getGamepads ? 'Yes' : 'No');
-    add('Capabilities', 'MediaDevices', navigator.mediaDevices ? 'Yes' : 'No');
-    add('Capabilities', 'share()', typeof navigator.share === 'function' ? 'Yes' : 'No');
-    add('Capabilities', 'canShare()', typeof navigator.canShare === 'function' ? 'Yes' : 'No');
+    add('Capabilities', 'Save-Data', nav.connection?.saveData ? t('Yes') : t('No'));
+    add('Capabilities', 'Clipboard API', 'clipboard' in navigator ? t('Yes') : t('No'));
+    add('Capabilities', 'Gamepad API', navigator.getGamepads ? t('Yes') : t('No'));
+    add('Capabilities', 'MediaDevices', navigator.mediaDevices ? t('Yes') : t('No'));
+    add('Capabilities', 'share()', typeof navigator.share === 'function' ? t('Yes') : t('No'));
+    add(
+        'Capabilities',
+        'canShare()',
+        typeof navigator.canShare === 'function' ? t('Yes') : t('No')
+    );
     add(
         'Capabilities',
         'Protocol Handler',
-        typeof navigator.registerProtocolHandler === 'function' ? 'Yes' : 'No'
+        typeof navigator.registerProtocolHandler === 'function' ? t('Yes') : t('No')
     );
     add(
         'Capabilities',
         'Content Handler',
-        typeof navigator.registerContentHandler === 'function' ? 'Yes' : 'No'
+        typeof navigator.registerContentHandler === 'function' ? t('Yes') : t('No')
     );
     add(
         'Capabilities',
         'Storage Access API',
-        typeof document?.hasStorageAccess === 'function' ? 'Yes' : 'No'
+        typeof document?.hasStorageAccess === 'function' ? t('Yes') : t('No')
     );
-    add('Capabilities', 'Cache API', typeof caches !== 'undefined' ? 'Yes' : 'No');
+    add('Capabilities', 'Cache API', typeof caches !== 'undefined' ? t('Yes') : t('No'));
     add(
         'Capabilities',
         'Secure Context',
-        typeof window !== 'undefined' && window.isSecureContext ? 'Yes' : 'No'
+        typeof window !== 'undefined' && window.isSecureContext ? t('Yes') : t('No')
     );
 
     // Network
@@ -4290,7 +4504,7 @@ function collectFingerprintFacts() {
     add(
         'Graphics',
         'PointerEvent Support',
-        typeof window !== 'undefined' && 'PointerEvent' in window ? 'Yes' : 'No'
+        typeof window !== 'undefined' && 'PointerEvent' in window ? t('Yes') : t('No')
     );
 
     // Performance
@@ -4312,17 +4526,21 @@ function collectFingerprintFacts() {
     add(
         'Auth',
         'WebAuthn',
-        typeof window !== 'undefined' && 'PublicKeyCredential' in window ? 'Yes' : 'No'
+        typeof window !== 'undefined' && 'PublicKeyCredential' in window ? t('Yes') : t('No')
     );
 
     // XR placeholder; async probe will refine.
-    add('XR', 'WebXR', typeof navigator !== 'undefined' && 'xr' in navigator ? 'Probing…' : 'No');
+    add(
+        'XR',
+        'WebXR',
+        typeof navigator !== 'undefined' && 'xr' in navigator ? t('Probing…') : t('No')
+    );
 
     // WebGPU placeholder; async probe will refine.
     add(
         'Graphics',
         'WebGPU',
-        typeof navigator !== 'undefined' && navigator.gpu ? 'Probing…' : 'No'
+        typeof navigator !== 'undefined' && navigator.gpu ? t('Probing…') : t('No')
     );
 
     return dedupeFacts(facts);
@@ -4375,7 +4593,7 @@ function measureTimeResolution() {
         last = now;
     }
     if (!Number.isFinite(min) || min === Infinity) return '';
-    return `${min.toFixed(3)} ms (min delta)`;
+    return t('{ms} ms (min delta)', { ms: min.toFixed(3) });
 }
 
 function detectMediaFeatures() {
@@ -4384,10 +4602,10 @@ function detectMediaFeatures() {
             ? window.matchMedia(q).matches
             : 'Unknown';
     return {
-        'prefers-color-scheme: dark': query('(prefers-color-scheme: dark)') ? 'Yes' : 'No',
-        'prefers-reduced-motion': query('(prefers-reduced-motion: reduce)') ? 'Reduce' : 'No',
-        'pointer: fine': query('(pointer: fine)') ? 'Yes' : 'No',
-        'hover: hover': query('(hover: hover)') ? 'Yes' : 'No',
+        'prefers-color-scheme: dark': query('(prefers-color-scheme: dark)') ? t('Yes') : t('No'),
+        'prefers-reduced-motion': query('(prefers-reduced-motion: reduce)') ? t('Reduce') : t('No'),
+        'pointer: fine': query('(pointer: fine)') ? t('Yes') : t('No'),
+        'hover: hover': query('(hover: hover)') ? t('Yes') : t('No'),
     };
 }
 
@@ -4396,11 +4614,11 @@ function detectFeatureSupport() {
     const supports = (prop, value) =>
         typeof CSS !== 'undefined' && CSS.supports ? CSS.supports(prop, value) : false;
     return {
-        'CSS Backdrop Filter': supports('backdrop-filter', 'blur(4px)') ? 'Yes' : 'No',
-        'CSS Subgrid': supports('display', 'subgrid') ? 'Yes' : 'No',
-        IntersectionObserver: 'IntersectionObserver' in window ? 'Yes' : 'No',
-        'Clipboard API': 'clipboard' in navigator ? 'Yes' : 'No',
-        'Gamepad API': 'getGamepads' in navigator ? 'Yes' : 'No',
+        'CSS Backdrop Filter': supports('backdrop-filter', 'blur(4px)') ? t('Yes') : t('No'),
+        'CSS Subgrid': supports('display', 'subgrid') ? t('Yes') : t('No'),
+        IntersectionObserver: 'IntersectionObserver' in window ? t('Yes') : t('No'),
+        'Clipboard API': 'clipboard' in navigator ? t('Yes') : t('No'),
+        'Gamepad API': 'getGamepads' in navigator ? t('Yes') : t('No'),
     };
 }
 
@@ -4460,7 +4678,7 @@ function getAudioContextInfo() {
     try {
         const AudioCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
         if (!AudioCtx) {
-            return { context: 'Unavailable', hash: '' };
+            return { context: t('Unavailable'), hash: '' };
         }
         const context = new AudioCtx(1, 512, 44100);
         const osc = context.createOscillator();
@@ -4485,9 +4703,9 @@ function getAudioContextInfo() {
             );
             renderFingerprintFacts(state.fingerprintFacts);
         });
-        return { context: 'OfflineAudioContext', hash: 'Rendering…' };
+        return { context: 'OfflineAudioContext', hash: t('Rendering…') };
     } catch (_err) {
-        return { context: 'Error', hash: '' };
+        return { context: t('Error'), hash: '' };
     }
 }
 
@@ -4526,10 +4744,10 @@ async function probeUAHighEntropy() {
 async function probeWebGPU() {
     try {
         if (typeof navigator === 'undefined' || !navigator.gpu) return;
-        upsertFact('Graphics', 'WebGPU', 'Supported (probing adapter)');
+        upsertFact('Graphics', 'WebGPU', t('Supported (probing adapter)'));
         const adapter = await navigator.gpu.requestAdapter();
         if (!adapter) {
-            upsertFact('Graphics', 'WebGPU', 'No adapter');
+            upsertFact('Graphics', 'WebGPU', t('No adapter'));
             renderFingerprintFacts(state.fingerprintFacts);
             return;
         }
@@ -4555,12 +4773,12 @@ async function probeWebGPU() {
 async function probeWebXR() {
     try {
         if (typeof navigator === 'undefined' || !navigator.xr) return;
-        upsertFact('XR', 'WebXR', 'Supported (probing)');
+        upsertFact('XR', 'WebXR', t('Supported (probing)'));
         const modes = ['immersive-vr', 'immersive-ar', 'inline'];
         for (const mode of modes) {
             try {
                 const supported = await navigator.xr.isSessionSupported(mode);
-                upsertFact('XR', `${mode} supported`, supported ? 'Yes' : 'No');
+                upsertFact('XR', t('{mode} supported', { mode }), supported ? t('Yes') : t('No'));
             } catch (_err) {
                 // continue
             }
@@ -4577,7 +4795,7 @@ async function probeWebAuthn() {
         if (typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable !== 'function')
             return;
         const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
-        upsertFact('Auth', 'Platform Authenticator', available ? 'Yes' : 'No');
+        upsertFact('Auth', 'Platform Authenticator', available ? t('Yes') : t('No'));
         renderFingerprintFacts(state.fingerprintFacts);
     } catch (_err) {
         // ignore
@@ -4624,6 +4842,237 @@ function hashString(input) {
     return `h${Math.abs(hash).toString(16)}`;
 }
 
+// Preview: HTML in a sandboxed frame, SVG as an image, so neither can reach this page.
+function bindChoice(group, choose) {
+    group.addEventListener('click', (event) => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        group
+            .querySelectorAll('button')
+            .forEach((other) => other.setAttribute('aria-pressed', String(other === button)));
+        choose(button.dataset);
+    });
+}
+
+// An SVG file: nothing before the root but a prolog and comments, nothing after it but comments.
+function isSvgFile(text) {
+    const bare = text
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .replace(/^\s*<\?xml[\s\S]*?\?>/, '')
+        .replace(/^\s*<!doctype\s+svg[^>]*>/i, '')
+        .trim();
+    const end = bare.toLowerCase().lastIndexOf('</svg>');
+    return /^<svg[\s>/]/i.test(bare) && (end < 0 || end + '</svg>'.length === bare.length);
+}
+
+function renderPreview() {
+    clearTimeout(state.preview.timer);
+    const text = elements.previewInput.value;
+    wrapUnlessHuge(elements.previewInput);
+    const svg = isSvgFile(text);
+    state.preview.kind = svg ? 'svg' : 'html';
+    elements.previewHtmlOptions.hidden = svg;
+    elements.previewSvgOptions.hidden = !svg;
+    elements.previewInputMeta.textContent = text
+        ? `${svg ? 'SVG' : 'HTML'} · ${formatBytes(utf8ToBytes(text).length)}`
+        : '';
+    elements.previewError.hidden = true;
+    elements.previewNote.hidden = true;
+    elements.previewMeta.textContent = '';
+    elements.previewEmpty.hidden = Boolean(text.trim());
+    elements.previewStage.hidden = !text.trim();
+    elements.previewStage.dataset.kind = state.preview.kind;
+    elements.previewStage.dataset.back = state.preview.back;
+    if (!text.trim()) elements.previewStage.replaceChildren();
+    else if (svg) drawPreviewPicture(text);
+    else drawPreviewPage(text);
+}
+
+function showPreviewNote(text) {
+    elements.previewNote.hidden = !text;
+    elements.previewNote.lastElementChild.textContent = text;
+}
+
+// What the frame may load: nothing from the network unless asked, and never anything of this
+// page's, whose address a relative link would otherwise resolve to.
+function previewPolicy(scripts, network) {
+    const web = network ? ' https: http:' : '';
+    return [
+        "default-src 'none'",
+        `img-src data: blob:${web}`,
+        `media-src data: blob:${web}`,
+        `font-src data:${web}`,
+        `style-src 'unsafe-inline'${web}`,
+        scripts && `script-src 'unsafe-inline' 'unsafe-eval' data: blob:${web}`,
+        scripts && network && 'connect-src https: http:',
+    ]
+        .filter(Boolean)
+        .join('; ');
+}
+
+function drawPreviewPage(text) {
+    const scripts = elements.previewScripts.checked;
+    const network = elements.previewNetwork.checked;
+    const head =
+        `<meta http-equiv="Content-Security-Policy" content="${previewPolicy(scripts, network)}">` +
+        (/<base\s/i.test(text) ? '' : '<base href="about:srcdoc">');
+    const frame = document.createElement('iframe');
+    frame.title = t('Preview');
+    frame.setAttribute('sandbox', scripts ? 'allow-scripts allow-forms allow-modals' : '');
+    frame.srcdoc = text.replace(/^(\s*<!doctype[^>]*>)?/i, (doctype) => doctype + head);
+    // A second load is a link followed out of the text: back to it. A page with scripts may
+    // send itself elsewhere every time, so it is left where it went.
+    let loads = 0;
+    frame.addEventListener('load', () => {
+        loads += 1;
+        if (loads > 1 && !scripts && frame.isConnected) {
+            drawPreviewPage(text);
+            showPreviewNote(t('Links lead nowhere here: this shows only the text on the left'));
+        }
+    });
+    elements.previewStage.replaceChildren(frame);
+    sizePreviewFrame();
+    const wants = previewWants(text);
+    const off = { scripts: wants.scripts && !scripts, network: wants.network && !network };
+    if (off.scripts && off.network) {
+        showPreviewNote(
+            t('Its scripts and linked files are off: tick Scripts or Network to allow them')
+        );
+    } else if (off.scripts) showPreviewNote(t('Its scripts are off: tick Scripts to run them'));
+    else if (off.network) {
+        showPreviewNote(t('Its linked files are off: tick Network to load them'));
+    }
+}
+
+// Whether the page has scripts, and whether it asks for files from the web.
+function previewWants(text) {
+    const page = new DOMParser().parseFromString(text, 'text/html');
+    const remote = /^\s*(https?:)?\/\//i;
+    const linked = [...page.querySelectorAll('[src], link[href], [poster], [data]')].some((el) =>
+        ['src', 'href', 'poster', 'data'].some((name) => remote.test(el.getAttribute(name) ?? ''))
+    );
+    const styles = [...page.querySelectorAll('style')].map((el) => el.textContent);
+    styles.push(...[...page.querySelectorAll('[style]')].map((el) => el.getAttribute('style')));
+    return {
+        scripts:
+            Boolean(page.querySelector('script')) ||
+            [...page.querySelectorAll('*')].some((el) =>
+                el.getAttributeNames().some((name) => name.startsWith('on'))
+            ),
+        network:
+            linked || styles.some((css) => /(url\(|@import)\s*["']?\s*(https?:)?\/\//i.test(css)),
+    };
+}
+
+// A width wider than the pane is drawn whole and scaled down, not cut or scrolled.
+function sizePreviewFrame() {
+    const stage = elements.previewStage;
+    const frame = stage.querySelector('iframe');
+    if (!frame || !stage.clientWidth) return;
+    const width = state.preview.width || stage.clientWidth;
+    const scale = Math.min(1, stage.clientWidth / width);
+    frame.style.width = `${width}px`;
+    frame.style.height = `${stage.clientHeight / scale}px`;
+    frame.style.transform = `scale(${scale})`;
+    elements.previewMeta.textContent =
+        scale < 1
+            ? t('{width} px wide, shown at {percent}%', {
+                  width,
+                  percent: Math.round(scale * 100),
+              })
+            : t('{width} px wide', { width });
+}
+
+const svgNamespace = 'http://www.w3.org/2000/svg';
+
+function drawPreviewPicture(text) {
+    const added = ` xmlns="${svgNamespace}"`;
+    let shown = text;
+    let page = new DOMParser().parseFromString(shown, 'image/svg+xml');
+    const bare = page.documentElement.localName === 'svg' && !page.documentElement.namespaceURI;
+    if (bare) {
+        shown = text.replace(/<svg/i, (tag) => tag + added);
+        page = new DOMParser().parseFromString(shown, 'image/svg+xml');
+    }
+    const broken = page.querySelector('parsererror');
+    if (broken) {
+        // The last picture that could be drawn stays under the reason.
+        elements.previewError.textContent = svgErrorText(broken.textContent, (line, column) => {
+            const at = bare ? shown.indexOf(added) : -1;
+            const before = shown.slice(0, Math.max(at, 0)).split('\n');
+            const moved = at >= 0 && line === before.length && column > before.at(-1).length;
+            return moved ? column - added.length : column;
+        });
+        elements.previewError.hidden = false;
+        elements.previewStage.hidden = !elements.previewStage.querySelector('img');
+        return;
+    }
+    const root = page.documentElement;
+    const url = URL.createObjectURL(new Blob([shown], { type: 'image/svg+xml' }));
+    const img = new Image();
+    img.alt = t('Preview');
+    img.src = url;
+    const release = () => URL.revokeObjectURL(url);
+    img.addEventListener('load', release);
+    img.addEventListener('error', release);
+    elements.previewStage.replaceChildren(img);
+    state.preview.svg = readSvgSize(root);
+    sizePreviewPicture();
+    const { width, height, viewBox } = state.preview.svg;
+    elements.previewMeta.textContent = [
+        width && height ? `${width} × ${height}` : t('no size of its own'),
+        viewBox && `viewBox ${viewBox}`,
+    ]
+        .filter(Boolean)
+        .join(' · ');
+    if (bare) {
+        showPreviewNote(
+            t('Has no xmlns, which a page forgives and a file does not: add {xmlns}', {
+                xmlns: added.trim(),
+            })
+        );
+    } else if (
+        page.querySelector('script') ||
+        /\b(href|src)\s*=\s*["']\s*https?:/i.test(shown.replace(/<a\b[^>]*>/gi, ''))
+    ) {
+        showPreviewNote(t('Drawn as an image, so its scripts and linked files stay off'));
+    }
+}
+
+function readSvgSize(root) {
+    const pixels = (name) => {
+        const match = /^\s*(\d*\.?\d+)(px)?\s*$/.exec(root.getAttribute(name) ?? '');
+        return match ? Number(match[1]) : null;
+    };
+    const viewBox =
+        root
+            .getAttribute('viewBox')
+            ?.trim()
+            .replace(/[\s,]+/g, ' ') ?? '';
+    const box = viewBox.split(' ').map(Number);
+    return { width: pixels('width'), height: pixels('height'), viewBox, box };
+}
+
+// Actual size is what the file asks for; without a width it is the viewBox's.
+function sizePreviewPicture() {
+    const img = elements.previewStage.querySelector('img');
+    if (!img) return;
+    const { width, box } = state.preview.svg;
+    elements.previewStage.dataset.fit = String(state.preview.fit);
+    img.style.width = state.preview.fit ? '' : `${width ?? (box[2] || 300)}px`;
+}
+
+// Chrome and Safari: "error on line 3 at column 5: Opening and ending tag mismatch…".
+function svgErrorText(text, columnOf) {
+    const match = /line (\d+) at column (\d+): ([^\n]+)/.exec(text);
+    if (!match) return text.trim().split('\n')[0];
+    return t('Line {line}, column {column}: {reason}', {
+        line: match[1],
+        column: columnOf(Number(match[1]), Number(match[2])),
+        reason: say(match[3].replace(/\s*Below is a rendering.*$/, '')),
+    });
+}
+
 // SSL Inspector: parse PEM certificates as they are pasted, one block of fields per certificate.
 function activateCertTool() {
     runCertInspector();
@@ -4639,8 +5088,7 @@ function runCertInspector() {
     const text = elements.certInput.value.trim();
     elements.certSummary.textContent = '';
     if (!text) {
-        elements.certResults.innerHTML =
-            '<div class="empty"><strong>Paste a certificate or a whole chain</strong><span>PEM, as many blocks as you like · or try the sample chain</span></div>';
+        elements.certResults.innerHTML = `<div class="empty"><strong>${t('Paste a certificate or a whole chain')}</strong><span>${t('PEM, as many blocks as you like · or try the sample chain')}</span></div>`;
         return;
     }
     try {
@@ -4648,7 +5096,7 @@ function runCertInspector() {
         elements.certSummary.textContent = formatCount(list.length, 'certificate');
         elements.certResults.innerHTML = list.map((entry) => renderCertBlock(entry, list)).join('');
     } catch (err) {
-        elements.certResults.innerHTML = `<p class="notice">${escapeHTML(String(err?.message || err))}</p>`;
+        elements.certResults.innerHTML = `<p class="notice">${escapeHTML(say(err))}</p>`;
     }
 }
 
@@ -4658,23 +5106,31 @@ function renderCertBlock(entry, list) {
     const fingerprints = entry.fingerprints || {};
     const basic = entry.basicConstraints;
     const rows = [
-        ['Subject', entry.subject],
-        ['Issuer', entry.issuer],
-        ['Valid from', entry.notBefore],
-        ['Valid until', entry.notAfter],
-        ['Alt names', (entry.subjectAltNames || []).join(', ')],
-        ['Key usage', (entry.keyUsage || []).join(', ')],
-        ['Extended usage', (entry.extendedKeyUsage || []).join(', ')],
+        [t('Subject'), entry.subject],
+        [t('Issuer'), entry.issuer],
+        [t('Valid from'), entry.notBefore],
+        [t('Valid until'), entry.notAfter],
+        [t('Alt names'), (entry.subjectAltNames || []).join(', ')],
+        [t('Key usage'), (entry.keyUsage || []).join(', ')],
+        [t('Extended usage'), (entry.extendedKeyUsage || []).join(', ')],
         [
-            'Constraints',
+            t('Constraints'),
             basic &&
-                `${basic.ca ? 'CA' : 'End entity'}${basic.pathLen != null ? ` · path length ${basic.pathLen}` : ''}`,
+                [
+                    basic.ca ? 'CA' : t('End entity'),
+                    basic.pathLen != null && t('path length {length}', { length: basic.pathLen }),
+                ]
+                    .filter(Boolean)
+                    .join(' · '),
         ],
-        ['Public key', `${entry.publicKeyAlgorithm || ''} · ${entry.publicKeyBits || 0} bits`],
-        ['Signature', entry.signatureAlgorithm],
-        ['Serial', entry.serialHex],
-        ['Subject key ID', entry.subjectKeyId],
-        ['Authority key ID', entry.authorityKeyId],
+        [
+            t('Public key'),
+            `${entry.publicKeyAlgorithm || ''} · ${t('{count} bits', { count: entry.publicKeyBits || 0 })}`,
+        ],
+        [t('Signature'), entry.signatureAlgorithm],
+        [t('Serial'), entry.serialHex],
+        [t('Subject key ID'), entry.subjectKeyId],
+        [t('Authority key ID'), entry.authorityKeyId],
         ['SHA-256', fingerprints.sha256],
         ['SHA-1', fingerprints.sha1],
         ['SPKI SHA-256', fingerprints.spkiSha256],
@@ -4682,26 +5138,26 @@ function renderCertBlock(entry, list) {
         .filter(([, value]) => value)
         .map(([label, value]) => renderKvRow(label, value))
         .join('');
-    const name = entry.subjectCommonName || entry.subject || 'Unnamed certificate';
+    const name = entry.subjectCommonName || entry.subject || t('Unnamed certificate');
     return `<div class="cert-head"><h3>${escapeHTML(name)}</h3><span class="meta">${escapeHTML(role)} · #${entry.position || 0}</span><span class="chip${validity.expired ? ' danger' : ''}">${escapeHTML(validity.label)}</span></div><ul class="kv">${rows}</ul>`;
 }
 
 function describeCertRole(entry, list) {
     const isIssuer = list?.some?.((item) => item.issuerPosition === entry.position);
-    if (entry.isSelfSigned) return 'Root';
-    if (!isIssuer) return 'Leaf';
-    return 'Intermediate';
+    if (entry.isSelfSigned) return t('Root');
+    if (!isIssuer) return t('Leaf');
+    return t('Intermediate');
 }
 
 function formatValiditySummary(entry) {
-    if (entry.isExpired) return { label: 'Expired', expired: true };
+    if (entry.isExpired) return { label: t('Expired'), expired: true };
     if (typeof entry.daysValidFromNow === 'number') {
         return {
-            label: `Expires in ${formatCount(entry.daysValidFromNow, 'day')}`,
+            label: t('Expires in {days}', { days: formatCount(entry.daysValidFromNow, 'day') }),
             expired: false,
         };
     }
-    return { label: 'Valid', expired: false };
+    return { label: t('Valid'), expired: false };
 }
 
 // Random: the bar picks the characters; the sheet holds the rules only some picks need.
@@ -4774,8 +5230,8 @@ function runRandomGenerator() {
     const high = elements.randomDigitMax.value.trim();
     const ranged = digitsOnly && !elements.randomAllowZero.checked && (low || high);
     try {
-        if (!kinds) throw new Error('Pick at least one kind of character');
-        if (ranged && !(low && high)) throw new Error('Give both ends of the range');
+        if (!kinds) throw new Error(t('Pick at least one kind of character'));
+        if (ranged && !(low && high)) throw new Error(t('Give both ends of the range'));
         const list = ranged
             ? random_numeric_range_sequences(count, low, high, length)
             : random_number_sequences(
@@ -4794,12 +5250,12 @@ function runRandomGenerator() {
               );
         state.random.results = Array.from(list || [], String);
         state.random.meta = ranged
-            ? `numbers from ${low} to ${high}`
-            : `${formatCount(length, 'character')} each`;
+            ? t('numbers from {low} to {high}', { low, high })
+            : t('{characters} each', { characters: formatCount(length, 'character') });
         elements.randomError.hidden = true;
     } catch (err) {
         state.random.results = [];
-        elements.randomError.textContent = String(err?.message || err);
+        elements.randomError.textContent = say(err);
         elements.randomError.hidden = false;
     }
     renderRandomResults();
@@ -4814,7 +5270,7 @@ function renderRandomResults() {
     elements.randomResults.innerHTML = list
         .map(
             (value) =>
-                `<li><span class="v">${escapeHTML(value)}</span><button class="icon-btn" type="button" title="Copy" data-copy-text="${escapeAttr(value)}"><svg class="i"><use href="#i-copy" /></svg></button></li>`
+                `<li><span class="v">${escapeHTML(value)}</span><button class="icon-btn" type="button" title="${t('Copy')}" data-copy-text="${escapeAttr(value)}"><svg class="i"><use href="#i-copy" /></svg></button></li>`
         )
         .join('');
 }
@@ -4863,13 +5319,13 @@ function runAsciiGenerator() {
             : '';
         elements.asciiError.hidden = true;
     } catch (err) {
-        elements.asciiError.textContent = String(err?.message || err);
+        elements.asciiError.textContent = say(err);
         elements.asciiError.hidden = false;
     }
     elements.asciiOutput.textContent = art;
     const lines = art ? art.split('\n') : [];
     elements.asciiMeta.textContent = lines.length
-        ? `${formatCount(lines.length, 'line')} · ${Math.max(...lines.map((line) => line.length))} columns`
+        ? `${formatCount(lines.length, 'line')} · ${formatCount(Math.max(...lines.map((line) => line.length)), 'column')}`
         : '';
 }
 
@@ -4918,9 +5374,10 @@ function scheduleQr() {
 // The one field each kind of code can't do without.
 function qrMissing() {
     const { mode } = state.qr;
-    if (mode === 'otp' && !elements.qrOtpSecret.value.trim()) return 'Enter the secret to encode';
-    if (mode === 'wifi' && !elements.qrWifiSsid.value.trim()) return 'Enter the network name';
-    if (mode === 'custom' && !elements.qrCustomString.value) return 'Type the text to encode';
+    if (mode === 'otp' && !elements.qrOtpSecret.value.trim())
+        return t('Enter the secret to encode');
+    if (mode === 'wifi' && !elements.qrWifiSsid.value.trim()) return t('Enter the network name');
+    if (mode === 'custom' && !elements.qrCustomString.value) return t('Type the text to encode');
     return '';
 }
 
@@ -4959,7 +5416,7 @@ function qrStyled() {
 
 function renderQrStyle() {
     const logo = state.qr.logo;
-    elements.qrLogoChoose.textContent = logo ? 'Change image' : 'Choose image';
+    elements.qrLogoChoose.textContent = logo ? t('Change image') : t('Choose image');
     elements.qrLogoChoose.title = logo ? logo.name : '';
     elements.qrLogoRemove.hidden = !logo;
     elements.qrLogoSizeRow.hidden = !logo;
@@ -5001,7 +5458,10 @@ async function setQrLogo(file) {
     try {
         state.qr.logo = { name: file.name, bytes: await rasterizeLogo(file) };
     } catch {
-        elements.qrError.textContent = `Couldn't read ${file.name} as an image. Choose a PNG, JPG, WebP or SVG.`;
+        elements.qrError.textContent = t(
+            "Couldn't read {name} as an image. Choose a PNG, JPG, WebP or SVG.",
+            { name: file.name }
+        );
         elements.qrError.hidden = false;
         return;
     }
@@ -5015,22 +5475,25 @@ function renderQrVerdict(result) {
     verdict.hidden = !qrStyled();
     if (verdict.hidden) return;
     let tone = 'ok';
-    let text = 'Reads back as the encoded text';
+    let text = t('Reads back as the encoded text');
     if (!result.readsBack) {
         tone = 'bad';
         if (state.qr.logo && elements.qrEccLevel.value !== 'H') {
-            text = "Doesn't read back. Set error correction to H, or make the logo smaller.";
+            text = t("Doesn't read back. Set error correction to H, or make the logo smaller.");
         } else if (state.qr.logo) {
-            text = "Doesn't read back. Make the logo smaller, or the colours further apart.";
+            text = t("Doesn't read back. Make the logo smaller, or the colours further apart.");
         } else {
-            text = "Doesn't read back. Pick colours further apart.";
+            text = t("Doesn't read back. Pick colours further apart.");
         }
     } else if (result.contrast < 3) {
         tone = 'warn';
-        text = `Reads back here, but the colours are close (${result.contrast.toFixed(1)}:1), so phone cameras may miss it`;
+        text = t(
+            'Reads back here, but the colours are close ({ratio}:1), so phone cameras may miss it',
+            { ratio: result.contrast.toFixed(1) }
+        );
     } else if (result.lightOnDark) {
         tone = 'warn';
-        text = 'Reads back here, but some scanner apps skip light-on-dark codes';
+        text = t('Reads back here, but some scanner apps skip light-on-dark codes');
     }
     verdict.dataset.tone = tone;
     const icon = tone === 'ok' ? 'i-check' : 'i-alert';
@@ -5049,7 +5512,7 @@ function runQr() {
     renderQrStyle();
     const missing = qrMissing();
     if (missing) {
-        elements.qrPreview.innerHTML = `<div class="empty"><strong>${escapeHTML(missing)}</strong><span>The code appears as you type</span></div>`;
+        elements.qrPreview.innerHTML = `<div class="empty"><strong>${escapeHTML(missing)}</strong><span>${t('The code appears as you type')}</span></div>`;
         return;
     }
     try {
@@ -5057,15 +5520,15 @@ function runQr() {
             generate_qr_code(state.qr.mode, elements.qrFormat.value, buildQrPayload())
         );
         state.qr.result = result;
-        elements.qrPreview.innerHTML = `<img src="${escapeAttr(result.dataUrl)}" alt="QR code" width="${result.width}" height="${result.height}" />`;
-        elements.qrMeta.textContent = `${result.format.toUpperCase()} · ${result.width} × ${result.height} · level ${elements.qrEccLevel.value}`;
+        elements.qrPreview.innerHTML = `<img src="${escapeAttr(result.dataUrl)}" alt="${t('QR code')}" width="${result.width}" height="${result.height}" />`;
+        elements.qrMeta.textContent = `${result.format.toUpperCase()} · ${result.width} × ${result.height} · ${t('level {level}', { level: elements.qrEccLevel.value })}`;
         renderQrVerdict(result);
-        elements.qrPayload.innerHTML = renderKvRow('Encodes', result.payload);
+        elements.qrPayload.innerHTML = renderKvRow(t('Encodes'), result.payload);
         elements.qrPayload.hidden = false;
         elements.qrDownload.disabled = false;
     } catch (err) {
         elements.qrPreview.innerHTML = '';
-        elements.qrError.textContent = String(err?.message || err);
+        elements.qrError.textContent = say(err);
         elements.qrError.hidden = false;
     }
 }
@@ -5115,12 +5578,12 @@ async function runQrParse() {
 
 function readQrFile({ fileName, bytes, decodeError }) {
     if (decodeError) return { fileName, results: [], error: decodeError };
-    if (!bytes.length) return { fileName, results: [], error: 'image is empty' };
+    if (!bytes.length) return { fileName, results: [], error: t('image is empty') };
     try {
         const results = parse_qr_codes(bytes);
         return { fileName, results: Array.isArray(results) ? results : [] };
     } catch (err) {
-        return { fileName, results: [], error: String(err?.message || err) };
+        return { fileName, results: [], error: say(err) };
     }
 }
 
@@ -5131,11 +5594,11 @@ function renderQrParseResults() {
     elements.qrParseResults.innerHTML = results
         .map((entry) => {
             if (entry.reading) {
-                return `<h2 class="group-title">${escapeHTML(entry.fileName)} <span class="meta">Reading…</span></h2>`;
+                return `<h2 class="group-title">${escapeHTML(entry.fileName)} <span class="meta">${t('Reading…')}</span></h2>`;
             }
             const codes = Array.isArray(entry.results) ? entry.results : [];
             const found = entry.error ? '' : formatCount(codes.length, 'QR code');
-            const head = `<h2 class="group-title">${escapeHTML(entry.fileName)} <span class="meta">${codes.length || entry.error ? found : 'no QR code found'}</span></h2>`;
+            const head = `<h2 class="group-title">${escapeHTML(entry.fileName)} <span class="meta">${codes.length || entry.error ? found : t('no QR code found')}</span></h2>`;
             if (entry.error) return `${head}<p class="notice">${escapeHTML(entry.error)}</p>`;
             const rows = codes
                 .map((code, index) =>
@@ -5143,7 +5606,7 @@ function renderQrParseResults() {
                         [
                             `#${index + 1}`,
                             code.version && `v${code.version}`,
-                            code.eccLevel && `level ${code.eccLevel}`,
+                            code.eccLevel && t('level {level}', { level: code.eccLevel }),
                         ]
                             .filter(Boolean)
                             .join(' · '),
@@ -5176,45 +5639,29 @@ function normalizeQrResult(result) {
     };
 }
 
-// SSH Key: Ed25519 takes no time, so the tool opens with a key; RSA waits for the button.
+// SSH Key: ECDSA takes no time, so the tool opens with a key; RSA waits for the button.
 function activateSshTool() {
-    renderSshType();
-    if (!state.ssh.key && state.ssh.type === 'ed25519') runSshGenerator();
-}
-
-function setSshType(type) {
-    state.ssh.type = type;
-    renderSshType();
-}
-
-function renderSshType() {
-    const rsa = state.ssh.type === 'rsa';
-    elements.sshTypeEd25519.setAttribute('aria-pressed', String(!rsa));
-    elements.sshTypeRsa.setAttribute('aria-pressed', String(rsa));
-    elements.sshBitsWrap.hidden = !rsa;
+    if (!state.ssh.key && state.ssh.type !== 'rsa-4096') runSshGenerator();
 }
 
 function runSshGenerator() {
     if (!isSshTool(state.currentTool) || !state.wasmReady) return;
     // A 4096-bit RSA key takes seconds in wasm: let "Generating…" paint before the work starts.
-    setStatus('Generating…');
+    setStatus(t('Generating…'));
     requestAnimationFrame(() =>
         setTimeout(() => {
             try {
+                const { type } = state.ssh;
                 const key = normalizeMapResult(
-                    generate_ssh_key(
-                        state.ssh.type,
-                        Number(elements.sshBits.value),
-                        elements.sshComment.value.trim()
-                    )
+                    generate_ssh_key(type, elements.sshComment.value.trim())
                 );
-                state.ssh.key = key;
+                state.ssh.key = { ...key, type };
                 elements.sshPublic.value = key.publicKey;
                 elements.sshPrivate.value = key.privateKey;
                 elements.sshFingerprint.textContent = key.fingerprint;
                 setStatus('');
             } catch (err) {
-                setStatus(String(err?.message || err), true);
+                setStatus(say(err), true);
             }
         }, 0)
     );
@@ -5224,7 +5671,7 @@ function runSshGenerator() {
 function saveSshKey(part) {
     const key = state.ssh.key;
     if (!key) return;
-    const base = key.keyType === 'rsa' ? 'id_rsa' : 'id_ed25519';
+    const base = key.type.startsWith('rsa') ? 'id_rsa' : 'id_ecdsa';
     const text = part === 'public' ? key.publicKey : key.privateKey;
     // Chrome appends .txt to an extensionless text/plain download (id_rsa.txt).
     saveFile(
@@ -5236,7 +5683,7 @@ function saveSshKey(part) {
 function initTimestampControls() {
     if (!elements.timestampZone) return;
     fillZoneSelect(elements.timestampZone);
-    elements.timestampZone.title = 'Zone for input that names none, and for the Local column';
+    elements.timestampZone.title = t('Zone for input that names none, and for the Local column');
 }
 
 // Local first (the empty value), then UTC, then every zone the browser knows.
@@ -5246,7 +5693,7 @@ function fillZoneSelect(select) {
     const zones =
         typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
     select.innerHTML = [
-        `<option value="">Local · ${escapeHTML(local)}</option>`,
+        `<option value="">${escapeHTML(t('Local · {zone}', { zone: local }))}</option>`,
         '<option value="UTC">UTC</option>',
         ...zones
             .filter((zone) => zone !== 'UTC')
@@ -5260,16 +5707,18 @@ function renderTimestampFormats() {
     const groups = new Map();
     (timestamp_formats() || []).forEach(({ id, group, label }) => {
         if (!groups.has(group)) groups.set(group, []);
-        groups.get(group).push(`<option value="${escapeAttr(id)}">${escapeHTML(label)}</option>`);
+        groups
+            .get(group)
+            .push(`<option value="${escapeAttr(id)}">${escapeHTML(say(label))}</option>`);
     });
     elements.timestampFormat.innerHTML = [
-        '<option value="auto">Auto</option>',
+        `<option value="auto">${t('Auto')}</option>`,
         ...Array.from(
             groups,
             ([group, options]) =>
-                `<optgroup label="${escapeAttr(group)}">${options.join('')}</optgroup>`
+                `<optgroup label="${escapeAttr(say(group))}">${options.join('')}</optgroup>`
         ),
-        '<option value="custom">Custom…</option>',
+        `<option value="custom">${t('Custom…')}</option>`,
     ].join('');
     elements.timestampFormat.value = selected;
 }
@@ -5370,7 +5819,7 @@ function saveTimestampPatterns(patterns) {
 function renderTimestampRows(list, rows) {
     if (!list) return;
     const copy = (label, value) =>
-        `<button class="icon-btn" type="button" title="Copy ${escapeAttr(label)}" data-copy-text="${escapeAttr(value)}"${value ? '' : ' disabled'}><svg class="i"><use href="#i-copy" /></svg></button>`;
+        `<button class="icon-btn" type="button" title="${escapeAttr(t('Copy {name}', { name: label }))}" data-copy-text="${escapeAttr(value)}"${value ? '' : ' disabled'}><svg class="i"><use href="#i-copy" /></svg></button>`;
     if (list.children.length !== rows.length) {
         list.innerHTML = rows
             .map(
@@ -5397,11 +5846,11 @@ function renderTimestampCustom(patterns, results) {
         list.innerHTML = patterns
             .map(
                 (pattern, index) => `<li data-index="${index}">
-    <input class="input mono" aria-label="Pattern" placeholder="%Y-%m-%d" spellcheck="false" value="${escapeAttr(pattern)}" />
+    <input class="input mono" aria-label="${t('Pattern')}" placeholder="%Y-%m-%d" spellcheck="false" value="${escapeAttr(pattern)}" />
     <span class="v"></span>
     <span class="row-actions">
-        <button class="icon-btn" type="button" title="Copy" data-copy-text=""><svg class="i"><use href="#i-copy" /></svg></button>
-        <button class="icon-btn" type="button" title="Remove" data-remove><svg class="i"><use href="#i-clear" /></svg></button>
+        <button class="icon-btn" type="button" title="${t('Copy')}" data-copy-text=""><svg class="i"><use href="#i-copy" /></svg></button>
+        <button class="icon-btn" type="button" title="${t('Remove')}" data-remove><svg class="i"><use href="#i-clear" /></svg></button>
     </span>
 </li>`
             )
@@ -5412,8 +5861,8 @@ function renderTimestampCustom(patterns, results) {
         const result = results[index] || {};
         const value = result.value ?? '';
         const v = li.querySelector('.v');
-        v.textContent = result.error || value;
-        v.title = result.error || value;
+        v.textContent = result.error ? say(result.error) : value;
+        v.title = v.textContent;
         v.classList.toggle('error', Boolean(result.error));
         const button = li.querySelector('[data-copy-text]');
         button.dataset.copyText = value;
@@ -5433,7 +5882,7 @@ function relativeWords(ms) {
         ['minute', 60],
     ];
     const [unit, size] = units.find(([, size]) => abs >= size) || ['second', 1];
-    return new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(
+    return new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(
         Math.round(diff / size),
         unit
     );
@@ -5453,7 +5902,7 @@ function runTimestamp() {
         reading = read_timestamp(input, format, pattern);
     } catch (err) {
         stopTimestampTicker();
-        showTimestampError(`${err?.message || err}`);
+        showTimestampError(say(err));
         return;
     }
     try {
@@ -5475,7 +5924,7 @@ function runTimestamp() {
         // Intl's dates end at ±275,760 years; wasm reads further than that.
         stopTimestampTicker();
         showTimestampError(
-            `Out of the range this page can place in a zone: ${err?.message || err}`
+            t('Out of the range this page can place in a zone: {reason}', { reason: say(err) })
         );
         return;
     }
@@ -5490,12 +5939,12 @@ function showTimestamp(reading, written, { ms, offset, zone, typed, patterns, sk
     const zoneName = zone === 'UTC' ? 'UTC' : zone;
     if (elements.timestampKind) {
         elements.timestampKind.hidden = false;
-        elements.timestampKind.textContent = reading.label;
+        elements.timestampKind.textContent = say(reading.label);
         elements.timestampKind.classList.toggle('live', reading.relative);
     }
     if (elements.timestampWords) {
         elements.timestampWords.classList.remove('error');
-        elements.timestampWords.textContent = new Intl.DateTimeFormat('en', {
+        elements.timestampWords.textContent = new Intl.DateTimeFormat(lang, {
             dateStyle: 'full',
             timeStyle: 'long',
             timeZone: zone,
@@ -5503,11 +5952,17 @@ function showTimestamp(reading, written, { ms, offset, zone, typed, patterns, sk
     }
     if (elements.timestampHelp) {
         let help = '';
-        if (!typed) help = `Showing the current time. ${timestampHelp}`;
+        if (!typed) help = `${t('Showing the current time.')} ${timestampHelp}`;
         else if (skipped)
-            help = `That time doesn't exist in ${zoneName}: clocks skipped it for daylight saving, so it is read as the same time past the jump.`;
+            help = t(
+                "That time doesn't exist in {zone}: clocks skipped it for daylight saving, so it is read as the same time past the jump.",
+                { zone: zoneName }
+            );
         else if (!reading.zoned)
-            help = `The input names no zone, so it is read as ${zoneName} time: pick another zone to change that.`;
+            help = t(
+                'The input names no zone, so it is read as {zone} time: pick another zone to change that.',
+                { zone: zoneName }
+            );
         elements.timestampHelp.textContent = help;
         elements.timestampHelp.hidden = !help;
     }
@@ -5521,12 +5976,12 @@ function showTimestamp(reading, written, { ms, offset, zone, typed, patterns, sk
         timestampUnixRows.map(([label, key]) => [label, written.unix[key]])
     );
     renderTimestampRows(elements.timestampRelative, [
-        ['From now', relativeWords(ms)],
-        ['Day', written.day],
+        [t('From now'), relativeWords(ms)],
+        [t('time|Day'), say(written.day)],
     ]);
     renderTimestampRows(elements.timestampUtc, [
         ...timestampTextRows.map(([label, key]) => [label, written.utc[key]]),
-        ['HTTP date', written.http],
+        [t('HTTP date'), written.http],
     ]);
     renderTimestampRows(
         elements.timestampLocal,
@@ -5608,18 +6063,27 @@ const cronExamples = [
     '@reboot',
 ];
 const cronModes = [
-    ['every', 'Every'],
-    ['step', 'Every n'],
-    ['values', 'At'],
-    ['range', 'Between'],
+    ['every', t('Every')],
+    ['step', t('Every n')],
+    ['values', t('At')],
+    ['range', t('Between')],
 ];
-const cronUnits = {
-    Second: 'second',
-    Minute: 'minute',
-    Hour: 'hour',
-    Day: 'day',
-    Month: 'month',
-    Weekday: 'day',
+const cronNames = {
+    Second: t('Second'),
+    Minute: t('Minute'),
+    Hour: t('Hour'),
+    Day: t('Day'),
+    Month: t('Month'),
+    Weekday: t('Weekday'),
+};
+// What a row says beside "Every" and around the number of "Every n".
+const cronEvery = {
+    Second: [t('every second'), (step) => t('every {step} seconds', { step })],
+    Minute: [t('every minute'), (step) => t('every {step} minutes', { step })],
+    Hour: [t('every hour'), (step) => t('every {step} hours', { step })],
+    Day: [t('every day'), (step) => t('every {step} days', { step })],
+    Month: [t('every month'), (step) => t('every {step} months', { step })],
+    Weekday: [t('every day'), (step) => t('every {step} days', { step })],
 };
 // What a field switched to "Every n" or "Between" starts at when its current value
 // gives nothing better: the steps people pick most, office hours, Monday to Friday.
@@ -5627,7 +6091,7 @@ const cronStepSeeds = { Second: 10, Minute: 15, Hour: 2, Day: 2, Month: 3, Weekd
 const cronRangeSeeds = { Hour: [9, 17], Weekday: [1, 5] };
 const cronMonthNames = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ');
 const cronWeekdayNames = 'SUN MON TUE WED THU FRI SAT'.split(' ');
-const cronWeekdayShort = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const cronWeekdayShort = [t('Sun'), t('Mon'), t('Tue'), t('Wed'), t('Thu'), t('Fri'), t('Sat')];
 
 function activateCronTool() {
     if (!state.wasmReady) return;
@@ -5650,11 +6114,11 @@ function runCron(fromBuild = false) {
     if (!isCronTool(state.currentTool) || !state.wasmReady) return;
     let reading;
     try {
-        reading = read_cron(elements.cronInput.value);
+        reading = read_cron(elements.cronInput.value, lang);
     } catch (err) {
         state.cron.reading = null;
         elements.cronAlias.hidden = true;
-        elements.cronWords.textContent = `${err?.message || err}`;
+        elements.cronWords.textContent = say(err);
         elements.cronWords.classList.add('error');
         elements.cronFields.replaceChildren();
         // Runs and builder rows of some earlier expression would read as this one's.
@@ -5665,14 +6129,14 @@ function runCron(fromBuild = false) {
     elements.cronSchedule.hidden = false;
     elements.cronAlias.hidden = !reading.alias;
     elements.cronAlias.textContent = reading.alias || '';
-    elements.cronWords.textContent = reading.error || reading.words;
+    elements.cronWords.textContent = reading.error ? say(reading.error) : reading.words;
     elements.cronWords.classList.toggle('error', Boolean(reading.error));
     elements.cronSeconds.checked = reading.fields.length === 6;
     elements.cronSeconds.disabled = !reading.fields.length;
     elements.cronFields.innerHTML = reading.fields
         .map(
             (field, index) =>
-                `<li data-index="${index}"${field.error ? ' class="error"' : ''} title="${escapeAttr(`${field.name}: ${field.allowed}`)}"><code>${escapeHTML(field.text)}</code><span class="name">${escapeHTML(field.name)}</span><span class="words">${escapeHTML(field.error || field.words)}</span></li>`
+                `<li data-index="${index}"${field.error ? ' class="error"' : ''} title="${escapeAttr(t('{field}: {values}', { field: cronNames[field.name], values: field.allowed }))}"><code>${escapeHTML(field.text)}</code><span class="name">${cronNames[field.name]}</span><span class="words">${escapeHTML(field.error ? say(field.error) : field.words)}</span></li>`
         )
         .join('');
     if (!fromBuild) renderCronBuild(reading);
@@ -5693,22 +6157,22 @@ function renderCronRuns() {
     const nowOffset = zoneOffsetAt(zone, now);
     elements.cronZoneLabel.textContent = `${zone} · ${formatOffset(nowOffset)}`;
     if (reading.error) {
-        list.innerHTML = cronNone('Fix the expression to see when it runs.');
+        list.innerHTML = cronNone(t('Fix the expression to see when it runs.'));
         return;
     }
     if (!reading.fields.length) {
-        list.innerHTML = cronNone('Only when cron starts, not on a schedule.');
+        list.innerHTML = cronNone(t('Only when cron starts, not on a schedule.'));
         return;
     }
     let runs;
     try {
         runs = cronInstants(reading, zone, Math.floor(now / 1000) + nowOffset);
     } catch (err) {
-        list.innerHTML = cronNone(`${err?.message || err}`);
+        list.innerHTML = cronNone(say(err));
         return;
     }
     if (!runs.length) {
-        list.innerHTML = cronNone('Never: no date has every field.');
+        list.innerHTML = cronNone(t('Never: no date has every field.'));
         return;
     }
     const seconds = reading.fields.length === 6;
@@ -5727,11 +6191,13 @@ function renderCronRuns() {
                 : 'Z';
             const note =
                 kind === 'jumped'
-                    ? `due ${clockOf(new Date(wall * 1000))}, which the clocks skip: cron runs it right after the jump`
+                    ? t('due {time}, which the clocks skip: cron runs it right after the jump', {
+                          time: clockOf(new Date(wall * 1000)),
+                      })
                     : kind === 'again'
-                      ? 'again: the clocks go back and repeat this hour'
+                      ? t('again: the clocks go back and repeat this hour')
                       : '';
-            return `<li><span class="k">${escapeHTML(relativeWords(ms))}</span><span class="v">${escapeHTML(shown)}${note ? `<span class="more">${escapeHTML(note)}</span>` : ''}</span><button class="icon-btn" type="button" title="Copy as ISO 8601" data-copy-text="${escapeAttr(at.toISOString().slice(0, 19) + zoneText)}"><svg class="i"><use href="#i-copy" /></svg></button></li>`;
+            return `<li><span class="k">${escapeHTML(relativeWords(ms))}</span><span class="v">${escapeHTML(shown)}${note ? `<span class="more">${escapeHTML(note)}</span>` : ''}</span><button class="icon-btn" type="button" title="${t('Copy as ISO 8601')}" data-copy-text="${escapeAttr(at.toISOString().slice(0, 19) + zoneText)}"><svg class="i"><use href="#i-copy" /></svg></button></li>`;
         })
         .join('');
 }
@@ -5779,8 +6245,8 @@ function renderCronExamples() {
     if (!elements.cronExamples || elements.cronExamples.childElementCount) return;
     elements.cronExamples.innerHTML = cronExamples
         .map((expression) => {
-            const { words } = read_cron(expression);
-            return `<li data-cron="${escapeAttr(expression)}"><span class="k">${escapeHTML(expression)}</span><span class="v">${escapeHTML(words)}</span><button class="icon-btn" type="button" title="Use this schedule"><svg class="i"><use href="#i-arrow" /></svg></button></li>`;
+            const { words } = read_cron(expression, lang);
+            return `<li data-cron="${escapeAttr(expression)}"><span class="k">${escapeHTML(expression)}</span><span class="v">${escapeHTML(words)}</span><button class="icon-btn" type="button" title="${t('Use this schedule')}"><svg class="i"><use href="#i-arrow" /></svg></button></li>`;
         })
         .join('');
 }
@@ -5811,7 +6277,7 @@ function toggleCronSeconds() {
 function renderCronBuild(reading) {
     elements.cronBuild.innerHTML = reading.fields.length
         ? reading.fields.map((field, index) => cronBuildRow(field, index)).join('')
-        : cronNone('@reboot has no fields: pick a common schedule below, or type one.');
+        : cronNone(t('@reboot has no fields: pick a common schedule below, or type one.'));
 }
 
 function cronFormMode(field) {
@@ -5845,7 +6311,7 @@ function cronValueLabel(name, value) {
 function cronBuildRow(field, index, mode = cronFormMode(field)) {
     const seed = cronSeed(field);
     const { min, max, name } = field;
-    const unit = cronUnits[name];
+    const [everyOne, everyStep] = cronEvery[name];
     const all = Array.from({ length: max - min + 1 }, (_, i) => min + i);
     const options = (selected) =>
         all
@@ -5854,15 +6320,20 @@ function cronBuildRow(field, index, mode = cronFormMode(field)) {
                     `<option value="${v}"${v === selected ? ' selected' : ''}>${cronValueLabel(name, v)}</option>`
             )
             .join('');
-    const number = (value, label) =>
-        `<input class="input mono num" type="number" data-part="step" min="1" max="${max - min + 1}" value="${value}" aria-label="${label}" />`;
+    const number = (value) =>
+        `<input class="input mono num" type="number" data-part="step" min="1" max="${max - min + 1}" value="${value}" aria-label="${t('Step')}" />`;
     let detail;
     if (mode === 'every') {
-        detail = `<span class="meta">every ${unit}</span>`;
+        detail = `<span class="meta">${everyOne}</span>`;
     } else if (mode === 'step') {
-        detail = `<span class="cron-detail">every ${number(seed.step ?? cronStepSeeds[name], 'Step')} ${unit}s</span>`;
+        detail = `<span class="cron-detail">${everyStep(number(seed.step ?? cronStepSeeds[name]))}</span>`;
     } else if (mode === 'range') {
-        detail = `<span class="cron-detail"><select data-part="from" aria-label="From">${options(seed.from)}</select>through<select data-part="to" aria-label="Through">${options(seed.to)}</select>step ${number(seed.step ?? 1, 'Step')}</span>`;
+        const sentence = t('{from} through {to} step {step}', {
+            from: `<select data-part="from" aria-label="${t('cron|From')}">${options(seed.from)}</select>`,
+            to: `<select data-part="to" aria-label="${t('cron|Through')}">${options(seed.to)}</select>`,
+            step: number(seed.step ?? 1),
+        });
+        detail = `<span class="cron-detail">${sentence}</span>`;
     } else if (mode === 'values') {
         detail = `<div class="toggles cron-values">${all
             .map(
@@ -5872,8 +6343,8 @@ function cronBuildRow(field, index, mode = cronFormMode(field)) {
             .join('')}</div>`;
     } else {
         detail = field.error
-            ? `<span class="meta error">${escapeHTML(field.error)}</span>`
-            : `<span class="meta">${escapeHTML(field.text)} is written by hand: edit it above, or pick a mode</span>`;
+            ? `<span class="meta error">${escapeHTML(say(field.error))}</span>`
+            : `<span class="meta">${t('{field} is written by hand: edit it above, or pick a mode', { field: escapeHTML(field.text) })}</span>`;
     }
     const seg = cronModes
         .map(
@@ -5881,7 +6352,7 @@ function cronBuildRow(field, index, mode = cronFormMode(field)) {
                 `<button type="button" data-mode="${value}" aria-pressed="${value === mode}">${label}</button>`
         )
         .join('');
-    return `<li data-index="${index}" data-mode="${mode}" data-text="${escapeAttr(field.text)}"><span class="k">${escapeHTML(name)}<small>${escapeHTML(field.allowed)}</small></span><div class="cron-edit"><div class="seg" role="group" aria-label="${escapeAttr(name)}">${seg}</div>${detail}</div></li>`;
+    return `<li data-index="${index}" data-mode="${mode}" data-text="${escapeAttr(field.text)}"><span class="k">${cronNames[name]}<small>${escapeHTML(field.allowed)}</small></span><div class="cron-edit"><div class="seg" role="group" aria-label="${cronNames[name]}">${seg}</div>${detail}</div></li>`;
 }
 
 // 1,2,3,4,5,10 → "1-5,10": runs of three or more become a range.
@@ -6022,11 +6493,13 @@ function refreshTotp() {
         elements.totpCode.textContent = groupOtpDigits(result.code);
         elements.totpCode.dataset.copyText = result.code;
         elements.totpBar.style.transform = `scaleX(${result.remaining / result.period})`;
-        elements.totpRemaining.textContent = `next code in ${result.remaining} s`;
+        elements.totpRemaining.textContent = t('next code in {seconds} s', {
+            seconds: result.remaining,
+        });
         elements.totpError.hidden = true;
         elements.totpResult.hidden = false;
     } catch (err) {
-        elements.totpError.textContent = String(err?.message || err);
+        elements.totpError.textContent = say(err);
         elements.totpError.hidden = false;
         elements.totpResult.hidden = true;
     }
@@ -6065,7 +6538,7 @@ function parseDataSchema() {
             const tables = inspect_schema(schema);
             state.dataTables = Array.isArray(tables) ? tables : [];
         } catch (err) {
-            state.dataError = String(err?.message || err);
+            state.dataError = say(err);
         }
     }
     pruneDataOverrides();
@@ -6084,15 +6557,15 @@ function runDataGenerator() {
         try {
             output = generate_insert_statements(schema, rows, buildDataOverrides()) || '';
         } catch (err) {
-            error = String(err?.message || err);
+            error = say(err);
         }
     }
     const json = output.trimStart().startsWith('[');
     elements.dataOutput.value = output;
-    elements.dataOutputLabel.textContent = json ? 'JSON' : 'INSERT statements';
-    elements.dataOutputMeta.textContent = output
-        ? `${formatCount(rows, 'row')}${state.dataTables.length > 1 ? ' per table' : ''}`
-        : '';
+    elements.dataOutputLabel.textContent = json ? 'JSON' : t('INSERT statements');
+    const count = formatCount(rows, 'row');
+    const meta = state.dataTables.length > 1 ? t('{rows} per table', { rows: count }) : count;
+    elements.dataOutputMeta.textContent = output ? meta : '';
     elements.dataError.textContent = error;
     elements.dataError.hidden = !error;
 }
@@ -6123,11 +6596,13 @@ function renderDataColumnEditor() {
 // What the generator puts in a column it has no range for.
 function describeDataColumn(column) {
     const values = column.enum_values || [];
-    if (column.kind === 'enum' && values.length) return `one of ${values.join(', ')}`;
-    if (column.kind === 'set' && values.length) return `some of ${values.join(', ')}`;
-    if (column.kind === 'datetime') return 'sample dates and times';
-    if (column.kind === 'binary') return 'sample bytes';
-    return 'lorem ipsum';
+    if (column.kind === 'enum' && values.length)
+        return t('one of {values}', { values: values.join(', ') });
+    if (column.kind === 'set' && values.length)
+        return t('some of {values}', { values: values.join(', ') });
+    if (column.kind === 'datetime') return t('sample dates and times');
+    if (column.kind === 'binary') return t('sample bytes');
+    return t('lorem ipsum');
 }
 
 function renderDataColumn(tableName, column) {
@@ -6136,12 +6611,15 @@ function renderDataColumn(tableName, column) {
     const off = include ? '' : ' disabled';
     const field = (name) =>
         `data-table="${escapeAttr(tableName)}" data-column="${escapeAttr(column.name)}" data-field="${name}"`;
-    const type = [column.data_type, column.default_value && `default ${column.default_value}`]
+    const type = [
+        column.data_type,
+        column.default_value && t('default {value}', { value: column.default_value }),
+    ]
         .filter(Boolean)
         .join(' · ');
     const numeric = ['integer', 'decimal', 'float', 'boolean'].includes(column.kind);
     const detail = numeric
-        ? `<input class="input mono" type="number" ${field('min')} value="${escapeAttr(overrides.min ?? '')}" placeholder="${escapeAttr(column.min_value || 'min')}" aria-label="Smallest value"${off} /><input class="input mono" type="number" ${field('max')} value="${escapeAttr(overrides.max ?? '')}" placeholder="${escapeAttr(column.max_value || 'max')}" aria-label="Largest value"${off} /><input class="input mono" ${field('allowed')} value="${escapeAttr(overrides.allowed ?? '')}" placeholder="or only: 1, 5, 10" aria-label="Only these values"${off} />`
+        ? `<input class="input mono" type="number" ${field('min')} value="${escapeAttr(overrides.min ?? '')}" placeholder="${escapeAttr(column.min_value || t('min'))}" aria-label="${t('Smallest value')}"${off} /><input class="input mono" type="number" ${field('max')} value="${escapeAttr(overrides.max ?? '')}" placeholder="${escapeAttr(column.max_value || t('max'))}" aria-label="${t('Largest value')}"${off} /><input class="input mono" ${field('allowed')} value="${escapeAttr(overrides.allowed ?? '')}" placeholder="${t('or only: 1, 5, 10')}" aria-label="${t('Only these values')}"${off} />`
         : `<span class="meta detail">${escapeHTML(describeDataColumn(column))}</span>`;
     return `<div class="column${include ? '' : ' off'}"><label class="check"><input type="checkbox" ${field('include')}${include ? ' checked' : ''} /><span class="name">${escapeHTML(column.name)}</span></label><span class="meta">${escapeHTML(type)}</span>${detail}</div>`;
 }
@@ -6193,27 +6671,28 @@ function generateDiff() {
     const show = (html, summary) => {
         if (elements.diffOutput) elements.diffOutput.innerHTML = html;
         if (elements.diffSummary) elements.diffSummary.textContent = summary;
+        state.diff.summary = summary;
         const changes = [...(elements.diffOutput?.querySelectorAll('.diff-block') ?? [])];
         state.diff = { ...state.diff, changes, current: -1 };
         updateDiffNav();
     };
     if (!leftText && !rightText) {
-        show('', 'Paste text on both sides');
+        show('', t('Paste text on both sides'));
         return;
     }
     try {
         const { blocks, stats } = generate_text_diff(leftText, rightText);
         if (!blocks.length) {
-            show('<div class="empty">The two texts are identical</div>', 'Identical');
+            show(`<div class="empty">${t('The two texts are identical')}</div>`, t('Identical'));
             return;
         }
         state.diff.left = diffLines(leftText);
-        const count = `${blocks.length} change${blocks.length === 1 ? '' : 's'}`;
+        const count = formatCount(blocks.length, 'change');
         show(renderDiff(blocks), `${count} · +${stats.additions} −${stats.deletions}`);
         setStatus('');
     } catch (error) {
         console.error('Diff generation failed:', error);
-        setStatus(`Couldn't compare: ${error?.message || error}`, true);
+        setStatus(t("Couldn't compare: {reason}", { reason: say(error) }), true);
     }
 }
 
@@ -6273,7 +6752,7 @@ function unchangedRun(oldStart, newStart, count, first, last) {
     return (
         unchangedRows(oldStart, newStart, before) +
         `<button type="button" class="diff-gap" data-old="${oldStart + before}" data-new="${newStart + before}" data-count="${hidden}">` +
-        `${hidden.toLocaleString()} unchanged lines</button>` +
+        `${t('{count} unchanged lines', { count: hidden.toLocaleString(lang) })}</button>` +
         unchangedRows(oldStart + count - after, newStart + count - after, after)
     );
 }
@@ -6326,10 +6805,10 @@ function goToChange(step) {
     changes[next].classList.add('current');
     changes[next].scrollIntoView({ block: 'center' });
     state.diff.current = next;
-    elements.diffSummary.textContent = elements.diffSummary.textContent.replace(
-        /^(\d+ of )?/,
-        `${next + 1} of `
-    );
+    elements.diffSummary.textContent = t('{current} of {summary}', {
+        current: next + 1,
+        summary: state.diff.summary,
+    });
     updateDiffNav();
 }
 
@@ -6341,7 +6820,7 @@ function copyDiffPatch() {
         'original.txt',
         'modified.txt'
     );
-    if (patch) copyText(patch, 'patch');
+    if (patch) copyText(patch, t('Copied patch'));
 }
 
 function handleDiffSwap() {
@@ -6350,8 +6829,8 @@ function handleDiffSwap() {
     const rightValue = elements.diffRightInput?.value || '';
     if (elements.diffLeftInput) elements.diffLeftInput.value = rightValue;
     if (elements.diffRightInput) elements.diffRightInput.value = leftValue;
-    const leftLabel = elements.diffLeftLabel?.textContent || 'Original';
-    const rightLabel = elements.diffRightLabel?.textContent || 'Modified';
+    const leftLabel = elements.diffLeftLabel?.textContent || t('diff|Original');
+    const rightLabel = elements.diffRightLabel?.textContent || t('Modified');
     if (elements.diffLeftLabel) elements.diffLeftLabel.textContent = rightLabel;
     if (elements.diffRightLabel) elements.diffRightLabel.textContent = leftLabel;
     scheduleDiff(true);
@@ -6456,16 +6935,16 @@ function renderKdfAlgorithm() {
     elements.kdfAlgoArgon.setAttribute('aria-pressed', String(argon));
     elements.bcryptOptions.hidden = argon;
     elements.argonOptions.hidden = !argon;
-    elements.kdfOutputLabel.textContent = argon ? 'PHC string' : 'Bcrypt';
+    elements.kdfOutputLabel.textContent = argon ? t('PHC string') : 'Bcrypt';
     elements.kdfSalt.placeholder = argon
-        ? 'Base64 · new for every hash'
-        : '22 characters of bcrypt Base64 · new for every hash';
+        ? t('Base64 · new for every hash')
+        : t('22 characters of bcrypt Base64 · new for every hash');
 }
 
 function runKdfHash() {
     if (!state.wasmReady) return;
     elements.kdfOutput.classList.remove('error');
-    elements.kdfOutputMeta.textContent = 'Hashing…';
+    elements.kdfOutputMeta.textContent = t('Hashing…');
     elements.kdfGenerate.disabled = true;
     // Let "Hashing…" paint: the hash holds the page for as long as its cost says.
     requestAnimationFrame(() =>
@@ -6475,16 +6954,16 @@ function runKdfHash() {
                 elements.kdfOutput.textContent = hashPassword(elements.kdfPassword.value);
                 const ms = Math.round(performance.now() - started);
                 // The time is the point of the cost options: a login waits this long.
-                const notes = [`took ${ms} ms in this browser`];
+                const notes = [t('took {ms} ms in this browser', { ms })];
                 // bcrypt ignores everything past 72 bytes, so two such passwords
                 // sharing a prefix get the same hash.
                 const size = utf8ToBytes(elements.kdfPassword.value).length;
                 if (state.kdf.active !== 'argon2' && size > 72) {
-                    notes.push(`bcrypt used only the first 72 of ${size} bytes`);
+                    notes.push(t('bcrypt used only the first 72 of {size} bytes', { size }));
                 }
                 elements.kdfOutputMeta.textContent = notes.join(' · ');
             } catch (err) {
-                elements.kdfOutput.textContent = String(err?.message || err);
+                elements.kdfOutput.textContent = say(err);
                 elements.kdfOutput.classList.add('error');
                 elements.kdfOutputMeta.textContent = '';
             } finally {
@@ -6539,25 +7018,25 @@ function runKdfVerify() {
         let matches;
         if (/^\$2[abxy]?\$/.test(hash)) matches = bcrypt_verify(password, hash);
         else if (hash.startsWith('$argon2')) matches = argon2_verify(password, hash);
-        else throw new Error('Not a bcrypt ($2b$…) or Argon2 ($argon2id$…) hash');
-        text = matches ? 'Matches the password' : 'Does not match the password';
+        else throw new Error(t('Not a bcrypt ($2b$…) or Argon2 ($argon2id$…) hash'));
+        text = matches ? t('Matches the password') : t('Does not match the password');
         kind = matches ? 'ok' : 'bad';
     } catch (err) {
-        text = String(err?.message || err);
+        text = say(err);
         kind = 'bad';
     }
     verdict.textContent = text;
     verdict.className = `verdict ${kind}`;
 }
 
-function toggleKdfPassword() {
-    const show = elements.kdfPassword.type === 'password';
-    elements.kdfPassword.type = show ? 'text' : 'password';
-    elements.kdfShowPassword.setAttribute('aria-pressed', String(show));
-    elements.kdfShowPassword.title = show ? 'Hide password' : 'Show password';
+function togglePassword(field, button) {
+    const show = field.type === 'password';
+    field.type = show ? 'text' : 'password';
+    button.setAttribute('aria-pressed', String(show));
+    button.title = show ? t('Hide password') : t('Show password');
 }
 
-// Crypto tool: one direction at a time, text or files, with wasm doing AES-GCM and (X)ChaCha20.
+// Crypto tool: one direction at a time, text or files, with a shared key, a password or a key pair.
 function activateCryptoTool() {
     renderCryptoMode();
 }
@@ -6569,9 +7048,7 @@ function setCryptoDirection(direction) {
     if (state.crypto.inputMode === 'text' && elements.cryptoOutput.value) {
         setEditorText(elements.cryptoInput, elements.cryptoOutput.value);
     }
-    elements.cryptoOutput.value = '';
-    state.crypto.textResult = null;
-    state.crypto.results = [];
+    clearCryptoResult();
     renderCryptoMode();
 }
 
@@ -6580,67 +7057,132 @@ function setCryptoInputMode(mode) {
     renderCryptoMode();
 }
 
+function handleCryptoAlgorithmChange() {
+    const suite = cryptoSuites[elements.cryptoAlgorithm.value];
+    const { madeKey } = state.crypto;
+    if (
+        state.crypto.direction === 'encrypt' &&
+        madeKey === elements.cryptoKey.value &&
+        suite.kind === 'shared' &&
+        atob(madeKey).length !== suite.keyLen
+    ) {
+        elements.cryptoKey.value = '';
+    }
+    clearCryptoResult();
+    renderCryptoMode();
+}
+
+function clearCryptoResult() {
+    state.crypto.textResult = null;
+    state.crypto.results = [];
+    showCryptoResult('', '');
+}
+
+const cryptoFileHints = {
+    shared: {
+        encrypt: t('Each file gets its own nonce, stored at its start · nothing leaves this page'),
+        decrypt: t('Files this page encrypted, with the key above · nothing leaves this page'),
+    },
+    password: {
+        encrypt: t('Each becomes an .age file for the password above · nothing leaves this page'),
+        decrypt: t('.age files locked with the password above · nothing leaves this page'),
+    },
+    pair: {
+        encrypt: t('Each becomes an .age file for the public key above · nothing leaves this page'),
+        decrypt: t('.age files locked with its public key · nothing leaves this page'),
+    },
+};
+
 function renderCryptoMode() {
     const decrypt = state.crypto.direction === 'decrypt';
     const files = state.crypto.inputMode === 'files';
+    const { kind, hint } = cryptoSuites[elements.cryptoAlgorithm.value];
     elements.cryptoDirEncrypt.setAttribute('aria-pressed', String(!decrypt));
     elements.cryptoDirDecrypt.setAttribute('aria-pressed', String(decrypt));
     elements.cryptoModeText.setAttribute('aria-pressed', String(!files));
     elements.cryptoModeFile.setAttribute('aria-pressed', String(files));
     elements.cryptoText.hidden = files;
     elements.cryptoFiles.hidden = !files;
+    document.querySelectorAll('[data-crypto-kind]').forEach((field) => {
+        field.hidden = field.dataset.cryptoKind !== kind;
+    });
     // Files carry their nonce in front of the ciphertext; only text needs the field.
-    elements.cryptoNonceWrap.hidden = files;
-    elements.cryptoInputLabel.textContent = decrypt ? 'Ciphertext' : 'Plaintext';
-    elements.cryptoOutputLabel.textContent = decrypt ? 'Plaintext' : 'Ciphertext';
-    elements.cryptoInput.placeholder = decrypt
-        ? 'Paste Base64 ciphertext'
-        : 'Type or paste text to encrypt';
+    if (files) elements.cryptoNonceWrap.hidden = true;
+    elements.cryptoHint.textContent = hint;
+    elements.cryptoInputLabel.textContent = decrypt ? t('Ciphertext') : t('Plaintext');
+    elements.cryptoOutputLabel.textContent = decrypt ? t('Plaintext') : t('Ciphertext');
+    if (!decrypt) elements.cryptoInput.placeholder = t('Type or paste text to encrypt');
+    else if (kind === 'shared') {
+        elements.cryptoInput.placeholder = t('Paste the ciphertext as Base64 or hex');
+    } else {
+        elements.cryptoInput.placeholder = t(
+            'Paste an age file: -----BEGIN AGE ENCRYPTED FILE-----'
+        );
+    }
     elements.cryptoNonce.placeholder = decrypt
-        ? 'Base64 · the nonce it was encrypted with'
-        : 'Base64 · new for every run';
+        ? t('The nonce it was encrypted with')
+        : t('New for every run');
     elements.cryptoKey.placeholder = decrypt
-        ? 'Base64 · the key it was encrypted with'
-        : 'Base64 · made for you on the first run';
-    elements.cryptoDropMeta.textContent = decrypt
-        ? 'Files this page encrypted, with the key above · nothing leaves this page'
-        : 'Each file gets its own nonce, stored at its start · nothing leaves this page';
-    // Decrypting text gives the same answer every time, so it follows the typing;
-    // encrypting draws a fresh nonce, so it waits to be asked.
-    elements.cryptoRun.hidden = decrypt && !files;
+        ? t('The key it was encrypted with')
+        : t('Base64, hex or text · made for you on the first run');
+    elements.cryptoPassword.placeholder = decrypt
+        ? t('The password it was encrypted with')
+        : t('A few random words are harder to guess than one odd one');
+    elements.cryptoPublicKey.placeholder = decrypt ? t('Only needed to encrypt') : 'age1pq1…';
+    elements.cryptoPrivateKey.placeholder = decrypt
+        ? 'AGE-SECRET-KEY-PQ-1…'
+        : t('Only needed to decrypt');
+    elements.cryptoDropMeta.textContent = cryptoFileHints[kind][state.crypto.direction];
+    // Decrypting text gives the same answer every time, so it follows the typing; encrypting
+    // draws a fresh nonce and a password takes about a second, so those wait to be asked.
+    elements.cryptoRun.hidden = decryptsWhileTyping();
     renderCryptoRunLabel();
     renderCryptoFiles();
     renderCryptoInputMeta();
-    if (decrypt && !files) runCryptoDecryptText();
+    if (decryptsWhileTyping()) runCryptoDecryptText();
+}
+
+function decryptsWhileTyping() {
+    return (
+        state.crypto.direction === 'decrypt' &&
+        state.crypto.inputMode === 'text' &&
+        cryptoSuites[elements.cryptoAlgorithm.value].kind !== 'password'
+    );
 }
 
 function renderCryptoRunLabel() {
-    const verb = state.crypto.direction === 'decrypt' ? 'Decrypt' : 'Encrypt';
+    const decrypt = state.crypto.direction === 'decrypt';
     const count = state.crypto.files.length;
     const files = state.crypto.inputMode === 'files';
-    elements.cryptoRunLabel.textContent =
-        files && count ? `${verb} ${formatCount(count, 'file')}` : verb;
+    let label = decrypt ? t('Decrypt') : t('Encrypt');
+    if (files && count === 1) label = decrypt ? t('Decrypt 1 file') : t('Encrypt 1 file');
+    else if (files && count) {
+        label = decrypt
+            ? t('Decrypt {count} files', { count })
+            : t('Encrypt {count} files', { count });
+    }
+    elements.cryptoRunLabel.textContent = label;
     elements.cryptoRun.disabled = files && !count;
 }
 
 function renderCryptoInputMeta() {
     const text = elements.cryptoInput.value;
     elements.cryptoInputMeta.textContent =
-        text && state.crypto.direction === 'encrypt' ? `${utf8ToBytes(text).length} bytes` : '';
+        text && state.crypto.direction === 'encrypt'
+            ? formatCount(utf8ToBytes(text).length, 'byte')
+            : '';
 }
 
 function handleCryptoInput() {
     renderCryptoInputMeta();
-    if (state.crypto.direction === 'decrypt') {
+    if (decryptsWhileTyping()) {
         clearTimeout(state.crypto.timer);
         state.crypto.timer = setTimeout(runCryptoDecryptText, 150);
     }
 }
 
 function handleCryptoKeyChange() {
-    if (state.crypto.direction === 'decrypt' && state.crypto.inputMode === 'text') {
-        handleCryptoInput();
-    }
+    if (decryptsWhileTyping()) handleCryptoInput();
 }
 
 function runCrypto() {
@@ -6648,6 +7190,16 @@ function runCrypto() {
     if (state.crypto.inputMode === 'files') runCryptoFiles();
     else if (state.crypto.direction === 'encrypt') runCryptoEncryptText();
     else runCryptoDecryptText();
+}
+
+// The secret the chosen algorithm works with in this direction.
+function cryptoSecret() {
+    const { kind } = cryptoSuites[elements.cryptoAlgorithm.value];
+    if (kind === 'password') return elements.cryptoPassword.value;
+    if (kind === 'shared') return elements.cryptoKey.value.trim();
+    return state.crypto.direction === 'decrypt'
+        ? elements.cryptoPrivateKey.value.trim()
+        : elements.cryptoPublicKey.value.trim();
 }
 
 function showCryptoResult(value, meta) {
@@ -6664,57 +7216,118 @@ function showCryptoError(err) {
     elements.cryptoError.hidden = false;
 }
 
-// The AEAD error says nothing a person can act on; these are the only ways it happens.
+// A failed decryption says nothing a person can act on; these are the ways it happens.
+const cryptoFailures = {
+    shared: t('Wrong key, nonce or algorithm, or the ciphertext was changed'),
+    password: t('Wrong password, or the file was changed'),
+    pair: t('This private key does not open it, or the file was changed'),
+};
+
 function cryptoErrorText(err) {
-    const message = String(err?.message || err);
-    return message.startsWith('decryption failed')
-        ? 'Wrong key, nonce or algorithm, or the ciphertext was changed'
-        : message;
+    const { kind } = cryptoSuites[elements.cryptoAlgorithm.value];
+    return String(err?.message || err).startsWith('decryption failed')
+        ? cryptoFailures[kind]
+        : say(err);
 }
 
-function runCryptoEncryptText() {
+async function runCryptoEncryptText() {
     const algo = elements.cryptoAlgorithm.value;
-    const key = elements.cryptoKey.value.trim() || undefined;
+    const plaintext = utf8ToBytes(elements.cryptoInput.value);
+    const typedKey = cryptoSecret();
+    if (cryptoSuites[algo].kind !== 'shared') {
+        await runCryptoSlowly(t('Encrypting…'), () => {
+            const armored = encrypt_age(algo, plaintext, typedKey);
+            state.crypto.textResult = { name: 'encrypted.age', bytes: utf8ToBytes(armored) };
+            showCryptoResult(armored, t('age file · open it here or with age -d'));
+        });
+        return;
+    }
     // A nonce this page drew is never used twice with a key; one the user typed is theirs to reuse.
-    const typed = elements.cryptoNonce.value.trim();
-    const nonce = typed && typed !== state.crypto.madeNonce ? typed : undefined;
+    const typedNonce = elements.cryptoNonce.value.trim();
+    const nonce = typedNonce && typedNonce !== state.crypto.madeNonce ? typedNonce : undefined;
     try {
-        const plaintext = utf8ToBytes(elements.cryptoInput.value);
-        const result = encrypt_bytes(algo, plaintext, key, nonce);
-        elements.cryptoKey.value = result.keyB64;
-        elements.cryptoNonce.value = result.nonceB64;
-        if (!nonce) state.crypto.madeNonce = result.nonceB64;
+        const result = encrypt_bytes(algo, plaintext, typedKey || undefined, nonce);
+        if (!typedKey) {
+            elements.cryptoKey.value = result.keyB64;
+            state.crypto.madeKey = result.keyB64;
+        }
+        if (!nonce) {
+            elements.cryptoNonce.value = result.nonceB64;
+            state.crypto.madeNonce = result.nonceB64;
+        }
         state.crypto.textResult = {
             name: 'ciphertext.txt',
             bytes: utf8ToBytes(result.ciphertextB64),
         };
-        showCryptoResult(result.ciphertextB64, `Base64 · ${plaintext.length} bytes + 16-byte tag`);
+        showCryptoResult(
+            result.ciphertextB64,
+            t('Base64 · {bytes} + 16-byte tag', { bytes: formatCount(plaintext.length, 'byte') })
+        );
     } catch (err) {
         showCryptoError(err);
     }
 }
 
-function runCryptoDecryptText() {
+// A password is stretched for about a second, during which the page cannot repaint.
+async function runCryptoSlowly(meta, work) {
+    const algo = elements.cryptoAlgorithm.value;
+    const { direction } = state.crypto;
+    showCryptoResult('', meta);
+    elements.cryptoRun.disabled = true;
+    await nextPaint();
+    renderCryptoRunLabel();
+    // The settings were changed meanwhile.
+    if (algo !== elements.cryptoAlgorithm.value || direction !== state.crypto.direction) return;
+    try {
+        work();
+    } catch (err) {
+        showCryptoError(err);
+    }
+}
+
+const cryptoMissing = {
+    shared: t('needs the key and nonce it was encrypted with'),
+    password: t('needs the password it was encrypted with'),
+    pair: t('needs the private key'),
+};
+
+async function runCryptoDecryptText() {
+    const algo = elements.cryptoAlgorithm.value;
+    const { kind } = cryptoSuites[algo];
     const cipher = elements.cryptoInput.value.trim();
-    const key = elements.cryptoKey.value.trim();
-    const nonce = elements.cryptoNonce.value.trim();
+    const key = cryptoSecret();
+    const nonce = kind === 'shared' ? elements.cryptoNonce.value.trim() : '';
     state.crypto.textResult = null;
-    if (!cipher || !key || !nonce || !state.wasmReady) {
-        showCryptoResult('', cipher ? 'needs the key and nonce it was encrypted with' : '');
+    if (kind === 'shared' && cipher.startsWith('-----BEGIN AGE ')) {
+        showCryptoError(t('This is an age file: pick one of the two age algorithms to open it'));
         return;
     }
-    try {
-        const bytes = decrypt_bytes(elements.cryptoAlgorithm.value, cipher, key, nonce);
+    if (!cipher || !key || (kind === 'shared' && !nonce) || !state.wasmReady) {
+        showCryptoResult('', cipher ? cryptoMissing[kind] : '');
+        return;
+    }
+    const open = () => {
+        const bytes = decrypt_bytes(algo, cipher, key, nonce);
         const text = readableText(bytes);
         state.crypto.textResult = {
             name: text === null ? 'decrypted.bin' : 'decrypted.txt',
             bytes,
         };
         if (text === null) {
-            showCryptoResult('', `${formatBytes(bytes.length)} of binary data · save it as a file`);
+            showCryptoResult(
+                '',
+                t('{size} of binary data · save it as a file', { size: formatBytes(bytes.length) })
+            );
         } else {
-            showCryptoResult(text, `${bytes.length} bytes`);
+            showCryptoResult(text, formatCount(bytes.length, 'byte'));
         }
+    };
+    if (kind === 'password') {
+        await runCryptoSlowly(t('Decrypting…'), open);
+        return;
+    }
+    try {
+        open();
     } catch (err) {
         showCryptoError(err);
     }
@@ -6740,18 +7353,21 @@ async function addCryptoFiles(list) {
 
 async function runCryptoFiles() {
     const algo = elements.cryptoAlgorithm.value;
+    const { kind } = cryptoSuites[algo];
     const decrypt = state.crypto.direction === 'decrypt';
-    if (!decrypt && !elements.cryptoKey.value.trim()) seedCryptoKey();
-    const key = elements.cryptoKey.value.trim();
+    if (!decrypt && kind === 'shared' && !cryptoSecret()) seedCryptoKey();
+    const key = cryptoSecret();
     const { files } = state.crypto;
     const results = [];
     elements.cryptoRun.disabled = true;
     for (const file of files) {
         await nextPaint();
         try {
-            if (!key) throw new Error('Needs the key it was encrypted with');
+            if (!key && decrypt) throw cryptoMissing[kind];
             results.push({
-                name: decrypt ? deriveDecryptedName(file.name) : `${file.name}.encrypted`,
+                name: decrypt
+                    ? deriveDecryptedName(file.name)
+                    : `${file.name}.${kind === 'shared' ? 'encrypted' : 'age'}`,
                 bytes: (decrypt ? decrypt_file : encrypt_file)(algo, file.bytes, key),
             });
         } catch (err) {
@@ -6764,7 +7380,7 @@ async function runCryptoFiles() {
         files !== state.crypto.files ||
         decrypt !== (state.crypto.direction === 'decrypt') ||
         algo !== elements.cryptoAlgorithm.value ||
-        key !== elements.cryptoKey.value.trim()
+        key !== cryptoSecret()
     ) {
         return;
     }
@@ -6786,7 +7402,7 @@ function renderCryptoFiles() {
                   ? `<span class="error">${escapeHTML(result.error)}</span>`
                   : `<span class="ok">${escapeHTML(result.name)} · ${formatBytes(result.bytes.length)}</span>`;
             const save = result?.bytes
-                ? `<button class="icon-btn" type="button" title="Save ${escapeAttr(result.name)}" data-crypto-save="${i}"><svg class="i"><use href="#i-save" /></svg></button>`
+                ? `<button class="icon-btn" type="button" title="${escapeAttr(t('Save {name}', { name: result.name }))}" data-crypto-save="${i}"><svg class="i"><use href="#i-save" /></svg></button>`
                 : '';
             return `<tr><td>${escapeHTML(file.name)}</td><td>${formatBytes(file.bytes.length)}</td><td>${outcome}</td><td>${save}</td></tr>`;
         })
@@ -6809,19 +7425,23 @@ function handleCryptoDownload() {
         .forEach((result, i) => setTimeout(() => saveCryptoResult(result), i * 100));
 }
 
-function deriveDecryptedName(original = '') {
-    if (original.toLowerCase().endsWith('.encrypted')) {
-        return original.slice(0, -10) || 'decrypted';
-    }
-    if (original.toLowerCase().endsWith('.enc')) {
-        return original.slice(0, -4) || 'decrypted';
-    }
-    return `${original || 'decrypted'}.decrypted`;
+function deriveDecryptedName(original) {
+    const name = original.replace(/\.(encrypted|enc|age)$/i, '');
+    return name === original ? `${original}.decrypted` : name || 'decrypted';
 }
 
 function seedCryptoKey() {
     const suite = cryptoSuites[elements.cryptoAlgorithm.value];
-    elements.cryptoKey.value = randomSaltBase64(suite.keyLen);
+    state.crypto.madeKey = randomSaltBase64(suite.keyLen);
+    elements.cryptoKey.value = state.crypto.madeKey;
+    handleCryptoKeyChange();
+}
+
+function seedCryptoPair() {
+    if (!state.wasmReady) return;
+    const pair = generate_key_pair();
+    elements.cryptoPublicKey.value = pair.publicKey;
+    elements.cryptoPrivateKey.value = pair.privateKey;
     handleCryptoKeyChange();
 }
 
@@ -6874,14 +7494,14 @@ function sanitizeRandomExclude(value) {
     return result;
 }
 
-async function copyText(value, label) {
+async function copyText(value, message = t('Copied')) {
     try {
         await navigator.clipboard.writeText(value);
-        showCopyFeedback(label ? `Copied ${label}` : 'Copied');
+        showCopyFeedback(message);
     } catch (err) {
         console.error(err);
-        setStatus('Unable to access clipboard', true);
-        showCopyFeedback('Failed to copy');
+        setStatus(t('Unable to access clipboard'), true);
+        showCopyFeedback(t('Failed to copy'));
     }
 }
 
@@ -6934,3 +7554,5 @@ function capitalize(text) {
     if (!text) return '';
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+boot();

@@ -81,7 +81,7 @@ pub fn inspect_certificates_internal(input: &str) -> Result<Vec<CertificateSumma
     let mut summaries = Vec::with_capacity(der_blobs.len());
     for (idx, der) in der_blobs.iter_mut().enumerate() {
         let (_, cert) = X509Certificate::from_der(der)
-            .map_err(|err| format!("failed to parse certificate #{idx}: {err}"))?;
+            .map_err(|err| format!("failed to parse certificate #{}: {err}", idx + 1))?;
         let subject = cert.subject().to_string();
         let issuer = cert.issuer().to_string();
 

@@ -5,11 +5,15 @@ A lightweight Rust/WebAssembly rewrite of the original `transform-go` toolbox. I
 - UUID & ULID generation (v1-v8, GUID uppercase)
 - User-Agent catalog with quick filtering
 - Base encoders/decoders + hash digests
+- Encryption with a shared key (AES-GCM, AES-GCM-SIV, ChaCha20-Poly1305, XChaCha20-Poly1305, Ascon), a password or a post-quantum key pair ([age](https://age-encryption.org) files)
 - URL & JWT encode/decode helpers
 - Number-base converter, IPv4 calculator
 - Cron expressions in words, field by field, with their next runs in any zone, and a builder that writes them
 - JSON ⇄ YAML/TOML/XML/JSON Schema/Go Struct conversions
 - Markdown ⇄ HTML pair tool driven by the wasm module
+- HTML and SVG preview in a sandbox, with scripts and network off until you turn them on
+
+The page speaks English and Traditional Chinese (正體中文). It follows the browser's language, and the menu in the sidebar changes it.
 
 ## Project layout
 
@@ -17,7 +21,8 @@ A lightweight Rust/WebAssembly rewrite of the original `transform-go` toolbox. I
 transform/
 ├── Makefile             # convenience tasks (fmt, lint, build)
 ├── wasm_core/           # Rust crate compiled to WebAssembly
-└── www/                 # static frontend (vanilla JS + CSS)
+├── scripts/             # check-i18n.mjs: every text on the page has a translation
+└── www/                 # static frontend (vanilla JS + CSS), translations in www/i18n/
 ```
 
 ## Prerequisites
@@ -38,6 +43,7 @@ cargo install wasm-pack # if not already installed
 ```bash
 make fmt          # cargo fmt on wasm_core
 make lint         # cargo clippy -D warnings (passes after this change)
+make check-i18n   # fails on text without a translation (also part of build)
 make build        # wasm-pack build --target web --out-dir www/pkg
 make serve        # simple static dev server for www/ (see Makefile)
 ```

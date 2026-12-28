@@ -42,6 +42,8 @@ const browserGlobals = {
     HTMLInputElement: 'readonly',
     HTMLTextAreaElement: 'readonly',
     HTMLSelectElement: 'readonly',
+    NodeFilter: 'readonly',
+    ResizeObserver: 'readonly',
     Event: 'readonly',
     Image: 'readonly',
     createImageBitmap: 'readonly',

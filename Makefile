@@ -9,7 +9,7 @@ export CC_wasm32_unknown_unknown := $(LLVM_BIN)/clang
 export AR_wasm32_unknown_unknown := $(LLVM_BIN)/llvm-ar
 endif
 
-.PHONY: all build fmt lint test serve clean frontend-fmt frontend-lint test-all wasm-cc update-user-agents
+.PHONY: all build fmt lint test serve clean frontend-fmt frontend-lint check-i18n test-all wasm-cc update-user-agents
 
 all: frontend-lint build serve
 
@@ -38,8 +38,13 @@ frontend-lint: frontend-fmt
 	npx htmlhint --config www/htmlhint.json "www/*.html"
 	npx stylelint --config www/stylelint.config.cjs "www/**/*.{css,scss,sass,less}" --fix
 	npx eslint --config www/eslint.config.cjs --fix
+	$(MAKE) check-i18n
 
-build: lint test
+# Fails when a text on the page or a message of the wasm has no translation in www/i18n.
+check-i18n:
+	node scripts/check-i18n.mjs
+
+build: lint check-i18n test
 	wasm-pack build wasm_core --target web --out-dir ../www/pkg
 
 serve:

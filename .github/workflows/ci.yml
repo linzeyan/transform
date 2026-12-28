@@ -8,6 +8,8 @@ on:
       - "Makefile"
       - "wasm_core/**"
       - "www/**"
+      - "scripts/check-i18n.mjs"
+      - "scripts/i18n-same.json"
       - ".github/workflows/ci.yml"
   pull_request:
     paths: *inputs

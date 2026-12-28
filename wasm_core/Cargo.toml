@@ -50,12 +50,16 @@ rmpv = "1"
 bcrypt = "0.15"
 argon2 = { version = "0.5", features = ["std"] }
 password-hash = "0.5"
-ssh-key = { version = "0.6", features = ["ed25519", "rsa", "rand_core"] }
+ssh-key = { version = "0.6", features = ["p384", "p521", "rsa", "rand_core"] }
 rand_core = "0.6"
 x509-parser = "0.16"
 time = { version = "0.3.47", features = ["formatting"] }
 aes-gcm = { version = "0.10", features = ["std"] }
+aes-gcm-siv = "0.11"
 chacha20poly1305 = { version = "0.10", features = ["std"] }
+ascon-aead = "0.5"
+# Without the default "legacy" feature: no X25519-only keys.
+age = { version = "0.13", default-features = false, features = ["armor"] }
 # Every codec the producing tools default to (snappy parquet, lz4 feather) must be
 # readable. Pure-Rust backends where there is a choice; zstd is C and needs a
 # wasm-capable clang (see Makefile).
@@ -80,3 +84,13 @@ getrandom_04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] 
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3"
+
+# age's password files: scrypt at its real cost takes the tests 20 s unoptimized.
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+
+# RSA 4096 keys.
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
