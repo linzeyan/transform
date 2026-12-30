@@ -61,6 +61,8 @@
         "Kilobyte",
         "Linux",
         "LocalStorage",
+        "ML-KEM-1024 (CMS)",
+        "ML-KEM-768 + X25519 (age)",
         "Markdown",
         "MediaDevices",
         "Megabit",

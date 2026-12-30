@@ -620,10 +620,18 @@
                     </div>
                 </div>
 
-                <!-- Base Encoders, Base Decoders and Hash: text or a file in, every form of it out. -->
+                <!-- Base Encode/Decode and Hash: text or a file in, every form of it out. -->
                 <div id="coderWorkspace" class="tool-body" hidden>
                     <div class="bar">
-                        <div class="seg" id="coderSource" role="group" aria-label="Input">
+                        <div class="seg" id="baseDirection" role="group" aria-label="Direction">
+                            <button type="button" id="baseDirEncode" aria-pressed="true">
+                                Encode
+                            </button>
+                            <button type="button" id="baseDirDecode" aria-pressed="false">
+                                Decode
+                            </button>
+                        </div>
+                        <div class="seg" role="group" aria-label="Input">
                             <button type="button" id="coderModeText" aria-pressed="true">
                                 Text
                             </button>
@@ -688,7 +696,7 @@
                                         ><strong>Drop a file here</strong> or
                                         <u>choose one</u></span
                                     >
-                                    <span class="meta">Any file · nothing leaves this page</span>
+                                    <span class="meta" id="coderDropMeta"></span>
                                     <input type="file" id="coderFile" hidden />
                                 </label>
                             </div>
@@ -907,8 +915,12 @@
                         <label class="field">
                             <span class="label">Algorithm</span>
                             <select id="cryptoAlgorithm">
+                                <optgroup label="Post-quantum key pair (PQC)">
+                                    <option value="age-key-pair">ML-KEM-768 + X25519 (age)</option>
+                                    <option value="cms-ml-kem-1024">ML-KEM-1024 (CMS)</option>
+                                </optgroup>
                                 <optgroup label="Shared key">
-                                    <option value="aes-256-gcm">AES-256-GCM</option>
+                                    <option value="aes-256-gcm" selected>AES-256-GCM</option>
                                     <option value="aes-192-gcm">AES-192-GCM</option>
                                     <option value="aes-128-gcm">AES-128-GCM</option>
                                     <option value="aes-256-gcm-siv">AES-256-GCM-SIV</option>
@@ -916,9 +928,8 @@
                                     <option value="xchacha20-poly1305">XChaCha20-Poly1305</option>
                                     <option value="ascon-aead128">Ascon-AEAD128</option>
                                 </optgroup>
-                                <optgroup label="age file">
+                                <optgroup label="Password">
                                     <option value="age-password">age with a password</option>
-                                    <option value="age-key-pair">age with a key pair</option>
                                 </optgroup>
                             </select>
                         </label>

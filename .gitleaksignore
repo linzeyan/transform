@@ -1,0 +1,4 @@
+# Test keys made from the seed 00 01 02 … 3f; they guard nothing.
+wasm_core/tests/fixtures/cms/key-seed.pem:private-key:1
+wasm_core/tests/fixtures/cms/key-both.pem:private-key:1
+wasm_core/tests/fixtures/cms/key-expanded.pem:private-key:1

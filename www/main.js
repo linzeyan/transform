@@ -79,7 +79,7 @@ import initWasm, {
     decrypt_bytes,
     encrypt_file,
     decrypt_file,
-    encrypt_age,
+    encrypt_armored,
     generate_key_pair,
     generate_text_diff,
     generate_unified_text_diff,
@@ -306,16 +306,9 @@ const specialCharacters = [
 
 const coderTools = [
     {
-        id: 'coder-encode',
-        mode: 'encode',
-        label: t('Base Encoders'),
-        description: t('Base16, Base32, Base64, Base85 and Base91, from text or a file'),
-    },
-    {
-        id: 'coder-decode',
-        mode: 'decode',
-        label: t('Base Decoders'),
-        description: t('Base16 to Base91 back to text or bytes, the alphabet found for you'),
+        id: 'coder-base',
+        label: t('Base Encode/Decode'),
+        description: t('Base16, Base32, Base64, Base85 and Base91 either way, from text or a file'),
     },
     {
         id: 'coder-hash',
@@ -344,7 +337,9 @@ const coderTools = [
     {
         id: 'security-crypto',
         label: t('Encrypt / Decrypt'),
-        description: t('With a key, a password or a key pair: AES-GCM, ChaCha20, Ascon or age'),
+        description: t(
+            'With a key, a password or a post-quantum (PQC) key pair: AES-GCM, ChaCha20, ML-KEM'
+        ),
     },
     {
         id: 'security-ssl',
@@ -352,12 +347,6 @@ const coderTools = [
         description: t('Every field of a PEM certificate or a whole chain'),
     },
 ];
-
-const coderToolModes = {
-    'coder-encode': 'encode',
-    'coder-decode': 'decode',
-    'coder-hash': 'hash',
-};
 
 const encodingGroups = [
     {
@@ -502,13 +491,46 @@ const cryptoSuites = {
     },
     'age-password': {
         kind: 'password',
+        format: 'age',
         hint: t('An age file anyone with the password can open, here or with age -d.'),
     },
     'age-key-pair': {
         kind: 'pair',
+        format: 'age',
+        publicKey: 'age1pq1…',
+        privateKey: 'AGE-SECRET-KEY-PQ-1…',
         hint: t(
-            'The public key locks, only the private key opens: keep it. Safe against quantum computers too (ML-KEM-768 with X25519).'
+            'The public key locks, only the private key opens: keep it. Stays safe as long as either ML-KEM or X25519 does.'
         ),
+    },
+    'cms-ml-kem-1024': {
+        kind: 'pair',
+        format: 'cms',
+        publicKey: '-----BEGIN PUBLIC KEY-----',
+        privateKey: '-----BEGIN PRIVATE KEY-----',
+        hint: t(
+            'The public key locks, only the private key opens: keep it. The highest level of ML-KEM, which CNSA 2.0 requires.'
+        ),
+    },
+};
+
+// What a password or a key pair makes. The other algorithms make bare ciphertext.
+const cryptoFormats = {
+    age: {
+        extension: 'age',
+        textName: 'encrypted.age',
+        made: t('age file · open it here or with age -d'),
+        placeholder: t('Paste an age file: -----BEGIN AGE ENCRYPTED FILE-----'),
+        elsewhere: t(
+            'This is an age file: pick ML-KEM-768 + X25519, or age with a password, to open it'
+        ),
+    },
+    cms: {
+        extension: 'p7m',
+        textName: 'encrypted.pem',
+        made: t('CMS file · open it here or with OpenSSL 3.6 and later'),
+        placeholder: t('Paste a CMS file: -----BEGIN CMS-----'),
+        elsewhere: t('This is a CMS file: pick ML-KEM-1024 to open it'),
     },
 };
 
@@ -517,15 +539,19 @@ const coderPanes = {
         result: t('Encodings'),
         empty: t('Encodings appear here as you type'),
         placeholder: t('Type or paste text'),
+        file: t('Any file · nothing leaves this page'),
     },
     decode: {
         result: t('Decoded'),
+        empty: t('Paste encoded text'),
+        file: t('A file of encoded text · nothing leaves this page'),
         placeholder: t('Paste Base16, Base32, Base64, Base85 or Base91 text'),
     },
     hash: {
         result: t('Digests'),
         empty: t('Digests appear here as you type'),
         placeholder: t('Type or paste text'),
+        file: t('Any file · nothing leaves this page'),
     },
 };
 
@@ -720,8 +746,7 @@ const toolIcons = {
     'converter-timestamp': 'calendar',
     'converter-ipv4': 'globe',
     'converter-diff': 'diff',
-    'coder-encode': 'file-binary',
-    'coder-decode': 'file-binary',
+    'coder-base': 'file-binary',
     'coder-hash': 'key',
     'coder-url': 'link',
     'coder-jwt': 'shield',
@@ -755,8 +780,7 @@ const workspaceByTool = {
     'converter-timestamp': 'timestampWorkspace',
     'converter-ipv4': 'ipv4Workspace',
     'converter-diff': 'diffWorkspace',
-    'coder-encode': 'coderWorkspace',
-    'coder-decode': 'coderWorkspace',
+    'coder-base': 'coderWorkspace',
     'coder-hash': 'coderWorkspace',
     'coder-url': 'pairWorkspace',
     'coder-jwt': 'pairWorkspace',
@@ -782,7 +806,7 @@ const workspaceByTool = {
 };
 
 const imageTools = new Set(['converter-image']);
-const coderMainTools = new Set(['coder-encode', 'coder-decode', 'coder-hash']);
+const coderMainTools = new Set(['coder-base', 'coder-hash']);
 const pairTools = new Set(['converter-html-md', 'coder-url', 'coder-jwt']);
 const kdfTools = new Set(['coder-kdf']);
 const numberTools = new Set(['converter-number-bases']);
@@ -812,8 +836,7 @@ const implementedTools = new Set([
     'converter-timestamp',
     'converter-ipv4',
     'converter-diff',
-    'coder-encode',
-    'coder-decode',
+    'coder-base',
     'coder-hash',
     'coder-url',
     'coder-jwt',
@@ -888,6 +911,7 @@ const state = {
     wasmReady: false,
     uuids: {},
     coderMode: 'encode',
+    baseDirection: 'encode',
     hashEncoding: 'base16',
     hashUseHmac: false,
     coder: {
@@ -1001,6 +1025,9 @@ const state = {
         madeNonce: '',
         // The last key this page drew: replaced when it no longer fits, unlike one typed in.
         madeKey: '',
+        // Which algorithm the key pair on show is for, and the pairs of the others.
+        pairAlgorithm: '',
+        pairs: {},
         timer: null,
     },
 };
@@ -1114,13 +1141,25 @@ function coderTextFields() {
     return { input: 'coderInput' };
 }
 
+// Auto finds an encoding in nearly any word, so only a strict alphabet that gives text counts.
+function readsAsEncoded(text) {
+    try {
+        const { key, bytes } = decodeAuto(text.trim());
+        return !permissiveAlphabets.has(key) && readableText(bytes) !== null;
+    } catch {
+        return false;
+    }
+}
+
 const embedFields = {
     format: () => ({ input: 'input', output: 'output' }),
     'converter-html-md': (text) => pairSides(/^\s*</.test(text)),
     'coder-url': (text) => pairSides(/%[0-9A-Fa-f]{2}/.test(text)),
     'coder-jwt': () => ({ input: 'pairOutput' }),
-    'coder-encode': () => coderTextFields(),
-    'coder-decode': () => coderTextFields(),
+    'coder-base': (text) => {
+        setBaseDirection(readsAsEncoded(text) ? 'decode' : 'encode');
+        return coderTextFields();
+    },
     'coder-hash': () => coderTextFields(),
     'converter-ipv4': () => ({ input: 'ipv4Input' }),
     'converter-timestamp': () => ({ input: 'timestampInput' }),
@@ -1398,7 +1437,9 @@ function cacheElements() {
     elements.watermarkSpacingValue = document.getElementById('watermarkSpacingValue');
     elements.watermarkFontSizeValue = document.getElementById('watermarkFontSizeValue');
     elements.coderWorkspace = document.getElementById('coderWorkspace');
-    elements.coderSource = document.getElementById('coderSource');
+    elements.baseDirection = document.getElementById('baseDirection');
+    elements.baseDirEncode = document.getElementById('baseDirEncode');
+    elements.baseDirDecode = document.getElementById('baseDirDecode');
     elements.coderModeText = document.getElementById('coderModeText');
     elements.coderModeFile = document.getElementById('coderModeFile');
     elements.decodeVariantWrap = document.getElementById('decodeVariantWrap');
@@ -1417,6 +1458,7 @@ function cacheElements() {
     elements.coderInput = document.getElementById('coderInput');
     elements.coderFilePane = document.getElementById('coderFilePane');
     elements.coderDrop = document.getElementById('coderDrop');
+    elements.coderDropMeta = document.getElementById('coderDropMeta');
     elements.coderFile = document.getElementById('coderFile');
     elements.coderResultHeading = document.getElementById('coderResultHeading');
     elements.coderResultMeta = document.getElementById('coderResultMeta');
@@ -1861,7 +1903,16 @@ function handleCopyButtons(event) {
             ? source.value
             : source.innerText
         : button.dataset.copyText;
-    if (value) copyText(value);
+    if (value) copyText(source?.tagName === 'INPUT' ? wrapPem(value) : value);
+}
+
+// A one-line field drops the line breaks of a PEM key, and other programs need them.
+function wrapPem(text) {
+    const [, label, body] =
+        /^-----BEGIN ([A-Z ]+)-----([\w+/=\s]+)-----END \1-----\s*$/.exec(text) || [];
+    if (!body) return text;
+    const lines = body.replace(/\s+/g, '').match(/.{1,64}/g);
+    return [`-----BEGIN ${label}-----`, ...lines, `-----END ${label}-----`, ''].join('\n');
 }
 
 function initCoderControls() {
@@ -1990,6 +2041,8 @@ function bindUI() {
         elements.qrCustomString,
     ].forEach((field) => field?.addEventListener('input', () => wrapUnlessHuge(field)));
     elements.coderInput?.addEventListener('input', scheduleCoder);
+    elements.baseDirEncode?.addEventListener('click', () => setBaseDirection('encode'));
+    elements.baseDirDecode?.addEventListener('click', () => setBaseDirection('decode'));
     elements.coderModeText?.addEventListener('click', () => setCoderInputMode('text'));
     elements.coderModeFile?.addEventListener('click', () => setCoderInputMode('file'));
     elements.coderFile?.addEventListener('change', (event) => {
@@ -2000,7 +2053,6 @@ function bindUI() {
     bindFileDrop(elements.coderDrop, ([file]) => loadCoderFile(file));
     // A file dropped on the text is meant as the input, whatever the switch says.
     bindFileDrop(elements.coderInput, ([file]) => {
-        if (state.coderMode === 'decode') return;
         state.coder.inputMode = 'file';
         loadCoderFile(file);
     });
@@ -2691,21 +2743,50 @@ function setStatus(message, isError) {
     elements.status.classList.toggle('error', Boolean(isError));
 }
 
-// Encoders, decoders and hashes share a workspace; the mode decides the bar and the result.
+// Base encodings and hashes share a workspace; the mode decides the bar and the result.
 function activateCoderTool(toolId) {
-    const mode = coderToolModes[toolId] || 'encode';
+    const mode = toolId === 'coder-hash' ? 'hash' : state.baseDirection;
     state.coderMode = mode;
-    // A decoder reads text: its result is the bytes, so there is no file to read in.
-    if (mode === 'decode') state.coder.inputMode = 'text';
-    elements.coderSource.hidden = mode === 'decode';
+    elements.baseDirection.hidden = mode === 'hash';
+    elements.baseDirEncode.setAttribute('aria-pressed', String(mode === 'encode'));
+    elements.baseDirDecode.setAttribute('aria-pressed', String(mode === 'decode'));
     elements.decodeVariantWrap.hidden = mode !== 'decode';
     elements.encodeLowerWrap.hidden = mode !== 'encode';
     elements.hashControls.hidden = mode !== 'hash';
     elements.coderResultHeading.textContent = coderPanes[mode].result;
     elements.coderInput.placeholder = coderPanes[mode].placeholder;
+    elements.coderDropMeta.textContent = coderPanes[mode].file;
     renderHashControls();
     renderCoderSource();
     runCoder();
+}
+
+function setBaseDirection(direction) {
+    if (state.baseDirection === direction) return;
+    if (coderTimer) runCoder();
+    state.baseDirection = direction;
+    // What was decoded is what gets encoded, so a round trip is one click. The other way
+    // the text stays: encoding gives a list, and pasting before picking Decode is common.
+    if (direction === 'encode' && state.coder.decodedBytes) encodeWhatWasDecoded();
+    activateCoderTool('coder-base');
+}
+
+// A text box turns CRLF into LF and shows no byte order mark, so only bytes it gives back
+// unchanged go in as text; the rest stay a file.
+function encodeWhatWasDecoded() {
+    const { decodedBytes, inputMode } = state.coder;
+    const shown = elements.coderOutput.value;
+    const shownBytes = utf8ToBytes(shown);
+    const same =
+        shownBytes.length === decodedBytes.length &&
+        shownBytes.every((byte, i) => byte === decodedBytes[i]);
+    if (inputMode === 'text' && same) {
+        setEditorText(elements.coderInput, shown);
+        return;
+    }
+    state.coder.fileBytes = decodedBytes;
+    state.coder.fileName = 'decoded.bin';
+    state.coder.inputMode = 'file';
 }
 
 function scheduleCoder() {
@@ -2756,11 +2837,17 @@ function renderHashControls() {
 }
 
 function runCoder() {
+    clearTimeout(coderTimer);
+    coderTimer = null;
     if (!coderMainTools.has(state.currentTool) || !state.wasmReady) return;
     const mode = state.coderMode;
-    const fromFile = mode !== 'decode' && state.coder.inputMode === 'file';
-    const text = elements.coderInput.value;
+    const fromFile = state.coder.inputMode === 'file';
     const bytes = fromFile ? state.coder.fileBytes : null;
+    let text = elements.coderInput.value;
+    if (mode === 'decode') {
+        if (fromFile) text = bytes ? new TextDecoder().decode(bytes) : '';
+        text = text.trim();
+    }
     renderCoderInputMeta();
     state.coder.decodedBytes = null;
     elements.coderOutput.hidden = true;
@@ -2769,7 +2856,7 @@ function runCoder() {
     elements.coderResultMeta.textContent = '';
     // Empty text still has digests (MD5 d41d8cd9…), so Hash shows them; for
     // decoding, whitespace alone is nothing to read rather than an error.
-    const empty = fromFile ? !bytes : mode === 'decode' ? !text.trim() : mode !== 'hash' && !text;
+    const empty = fromFile && mode !== 'decode' ? !bytes : mode !== 'hash' && !text;
     if (empty) {
         renderCoderEmpty();
         return;
@@ -2779,7 +2866,7 @@ function runCoder() {
             state.coder.encodedBytes = bytes || utf8ToBytes(text);
             renderEncodeResults(encode_content_preview(state.coder.encodedBytes, kvPreviewLimit));
         } else if (mode === 'decode') {
-            renderDecodeResult(text.trim());
+            renderDecodeResult(text);
         } else {
             renderHashResults(normalizeMapResult(hashDigests(text, bytes)));
         }
@@ -2795,15 +2882,15 @@ function hashDigests(text, bytes) {
 }
 
 function renderCoderEmpty() {
-    const what =
-        state.coderMode === 'decode'
-            ? [
-                  t('Paste encoded text'),
-                  t('Base16, Base32, Base64, Base85 or Base91 · read automatically'),
-              ]
-            : state.coder.inputMode === 'file'
-              ? [t('Drop a file on the left'), t('Its bytes are read here, never uploaded')]
-              : [coderPanes[state.coderMode].empty, t('or switch to File for binary input')];
+    const decode = state.coderMode === 'decode';
+    const file = state.coder.inputMode === 'file';
+    const what = [
+        file ? t('Drop a file on the left') : coderPanes[state.coderMode].empty,
+        file
+            ? t('Its bytes are read here, never uploaded')
+            : t('or switch to File for binary input'),
+    ];
+    if (decode) what[1] = t('Base16, Base32, Base64, Base85 or Base91 · read automatically');
     elements.coderResults.innerHTML = `<div class="empty"><strong>${what[0]}</strong><span>${what[1]}</span></div>`;
 }
 
@@ -3156,8 +3243,8 @@ function wrapUnlessHuge(field) {
         const next = gap.exec(text);
         huge = !next || next.index - from >= hugeWord;
     }
-    // An age file already has its line breaks.
-    field.classList.toggle('one-line', huge || text.startsWith('-----BEGIN AGE'));
+    // An age or CMS file already has its line breaks.
+    field.classList.toggle('one-line', huge || cryptoFormatOf(text) !== undefined);
 }
 
 function setEditorText(field, text) {
@@ -7916,6 +8003,24 @@ function handleCryptoAlgorithmChange() {
     renderCryptoMode();
 }
 
+// A key pair works with one algorithm only, so each algorithm gets its own back. Before the
+// first one is shown the fields hold what the browser kept over a reload.
+function showCryptoPair(algo) {
+    const { pairAlgorithm, pairs } = state.crypto;
+    if (algo === pairAlgorithm) return;
+    state.crypto.pairAlgorithm = algo;
+    if (!pairAlgorithm) return;
+    const fields = [elements.cryptoPublicKey, elements.cryptoPrivateKey];
+    pairs[pairAlgorithm] = fields.map((field) => field.value);
+    fields.forEach((field, i) => {
+        field.value = pairs[algo]?.[i] || '';
+    });
+}
+
+function cryptoFormatOf(text) {
+    return /^\s*-----BEGIN (AGE|CMS)\b/.exec(text)?.[1].toLowerCase();
+}
+
 function clearCryptoResult() {
     state.crypto.textResult = null;
     state.crypto.results = [];
@@ -7932,15 +8037,17 @@ const cryptoFileHints = {
         decrypt: t('.age files locked with the password above · nothing leaves this page'),
     },
     pair: {
-        encrypt: t('Each becomes an .age file for the public key above · nothing leaves this page'),
-        decrypt: t('.age files locked with its public key · nothing leaves this page'),
+        encrypt: t('Each is locked with the public key above · nothing leaves this page'),
+        decrypt: t('Files locked with its public key · nothing leaves this page'),
     },
 };
 
 function renderCryptoMode() {
     const decrypt = state.crypto.direction === 'decrypt';
     const files = state.crypto.inputMode === 'files';
-    const { kind, hint } = cryptoSuites[elements.cryptoAlgorithm.value];
+    const { kind, hint, format, publicKey, privateKey } =
+        cryptoSuites[elements.cryptoAlgorithm.value];
+    if (kind === 'pair') showCryptoPair(elements.cryptoAlgorithm.value);
     elements.cryptoDirEncrypt.setAttribute('aria-pressed', String(!decrypt));
     elements.cryptoDirDecrypt.setAttribute('aria-pressed', String(decrypt));
     elements.cryptoModeText.setAttribute('aria-pressed', String(!files));
@@ -7956,12 +8063,9 @@ function renderCryptoMode() {
     elements.cryptoInputLabel.textContent = decrypt ? t('Ciphertext') : t('Plaintext');
     elements.cryptoOutputLabel.textContent = decrypt ? t('Plaintext') : t('Ciphertext');
     if (!decrypt) elements.cryptoInput.placeholder = t('Type or paste text to encrypt');
-    else if (kind === 'shared') {
-        elements.cryptoInput.placeholder = t('Paste the ciphertext as Base64 or hex');
-    } else {
-        elements.cryptoInput.placeholder = t(
-            'Paste an age file: -----BEGIN AGE ENCRYPTED FILE-----'
-        );
+    else {
+        elements.cryptoInput.placeholder =
+            cryptoFormats[format]?.placeholder || t('Paste the ciphertext as Base64 or hex');
     }
     elements.cryptoNonce.placeholder = decrypt
         ? t('The nonce it was encrypted with')
@@ -7972,10 +8076,8 @@ function renderCryptoMode() {
     elements.cryptoPassword.placeholder = decrypt
         ? t('The password it was encrypted with')
         : t('A few random words are harder to guess than one odd one');
-    elements.cryptoPublicKey.placeholder = decrypt ? t('Only needed to encrypt') : 'age1pq1…';
-    elements.cryptoPrivateKey.placeholder = decrypt
-        ? 'AGE-SECRET-KEY-PQ-1…'
-        : t('Only needed to decrypt');
+    elements.cryptoPublicKey.placeholder = decrypt ? t('Only needed to encrypt') : publicKey;
+    elements.cryptoPrivateKey.placeholder = decrypt ? privateKey : t('Only needed to decrypt');
     elements.cryptoDropMeta.textContent = cryptoFileHints[kind][state.crypto.direction];
     // Decrypting text gives the same answer every time, so it follows the typing; encrypting
     // draws a fresh nonce and a password takes about a second, so those wait to be asked.
@@ -8078,11 +8180,12 @@ async function runCryptoEncryptText() {
     const algo = elements.cryptoAlgorithm.value;
     const plaintext = utf8ToBytes(elements.cryptoInput.value);
     const typedKey = cryptoSecret();
-    if (cryptoSuites[algo].kind !== 'shared') {
+    const format = cryptoFormats[cryptoSuites[algo].format];
+    if (format) {
         await runCryptoSlowly(t('Encrypting…'), () => {
-            const armored = encrypt_age(algo, plaintext, typedKey);
-            state.crypto.textResult = { name: 'encrypted.age', bytes: utf8ToBytes(armored) };
-            showCryptoResult(armored, t('age file · open it here or with age -d'));
+            const armored = encrypt_armored(algo, plaintext, typedKey);
+            state.crypto.textResult = { name: format.textName, bytes: utf8ToBytes(armored) };
+            showCryptoResult(armored, format.made);
         });
         return;
     }
@@ -8137,13 +8240,14 @@ const cryptoMissing = {
 
 async function runCryptoDecryptText() {
     const algo = elements.cryptoAlgorithm.value;
-    const { kind } = cryptoSuites[algo];
+    const { kind, format } = cryptoSuites[algo];
     const cipher = elements.cryptoInput.value.trim();
     const key = cryptoSecret();
     const nonce = kind === 'shared' ? elements.cryptoNonce.value.trim() : '';
     state.crypto.textResult = null;
-    if (kind === 'shared' && cipher.startsWith('-----BEGIN AGE ')) {
-        showCryptoError(t('This is an age file: pick one of the two age algorithms to open it'));
+    const pasted = cryptoFormatOf(cipher);
+    if (pasted && pasted !== format) {
+        showCryptoError(cryptoFormats[pasted].elsewhere);
         return;
     }
     if (!cipher || !key || (kind === 'shared' && !nonce) || !state.wasmReady) {
@@ -8197,7 +8301,8 @@ async function addCryptoFiles(list) {
 
 async function runCryptoFiles() {
     const algo = elements.cryptoAlgorithm.value;
-    const { kind } = cryptoSuites[algo];
+    const { kind, format } = cryptoSuites[algo];
+    const extension = cryptoFormats[format]?.extension || 'encrypted';
     const decrypt = state.crypto.direction === 'decrypt';
     if (!decrypt && kind === 'shared' && !cryptoSecret()) seedCryptoKey();
     const key = cryptoSecret();
@@ -8209,9 +8314,7 @@ async function runCryptoFiles() {
         try {
             if (!key && decrypt) throw cryptoMissing[kind];
             results.push({
-                name: decrypt
-                    ? deriveDecryptedName(file.name)
-                    : `${file.name}.${kind === 'shared' ? 'encrypted' : 'age'}`,
+                name: decrypt ? deriveDecryptedName(file.name) : `${file.name}.${extension}`,
                 bytes: (decrypt ? decrypt_file : encrypt_file)(algo, file.bytes, key),
             });
         } catch (err) {
@@ -8270,7 +8373,7 @@ function handleCryptoDownload() {
 }
 
 function deriveDecryptedName(original) {
-    const name = original.replace(/\.(encrypted|enc|age)$/i, '');
+    const name = original.replace(/\.(encrypted|enc|age|p7m)$/i, '');
     return name === original ? `${original}.decrypted` : name || 'decrypted';
 }
 
@@ -8283,7 +8386,7 @@ function seedCryptoKey() {
 
 function seedCryptoPair() {
     if (!state.wasmReady) return;
-    const pair = generate_key_pair();
+    const pair = generate_key_pair(elements.cryptoAlgorithm.value);
     elements.cryptoPublicKey.value = pair.publicKey;
     elements.cryptoPrivateKey.value = pair.privateKey;
     handleCryptoKeyChange();

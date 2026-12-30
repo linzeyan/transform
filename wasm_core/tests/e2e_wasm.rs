@@ -11,14 +11,15 @@ use wasm_bindgen_test::*;
 use wasm_core::{
     argon2_hash, argon2_verify, bcrypt_hash, bcrypt_verify, color_contrast, convert_curl,
     convert_image_file, convert_image_format, convert_number_base, convert_tabular_format,
-    convert_units, cron_runs, decode_content, decode_content_bytes, decrypt_bytes, encode_content,
-    encode_content_as, encode_content_preview, encrypt_age, encrypt_bytes, format_timestamp,
-    generate_ascii_art, generate_insert_statements, generate_key_pair, generate_qr_code,
-    generate_text_diff, generate_unified_text_diff, generate_user_agents, generate_uuids,
-    hash_content, hash_content_bytes, html_to_markdown_text, inspect_certificates, ipv4_info,
-    jwt_decode, jwt_encode, list_ascii_fonts, markdown_to_html_text, query_json,
-    random_number_sequences, random_numeric_range_sequences, read_color, read_cron, read_timestamp,
-    timestamp_formats, totp_token, transform_format, url_decode, url_encode,
+    convert_units, cron_runs, decode_content, decode_content_bytes, decrypt_bytes, decrypt_file,
+    encode_content, encode_content_as, encode_content_preview, encrypt_armored, encrypt_bytes,
+    encrypt_file, format_timestamp, generate_ascii_art, generate_insert_statements,
+    generate_key_pair, generate_qr_code, generate_text_diff, generate_unified_text_diff,
+    generate_user_agents, generate_uuids, hash_content, hash_content_bytes, html_to_markdown_text,
+    inspect_certificates, ipv4_info, jwt_decode, jwt_encode, list_ascii_fonts,
+    markdown_to_html_text, query_json, random_number_sequences, random_numeric_range_sequences,
+    read_color, read_cron, read_timestamp, timestamp_formats, totp_token, transform_format,
+    url_decode, url_encode,
 };
 
 wasm_bindgen_test_configure!(run_in_browser);
@@ -803,10 +804,10 @@ fn encrypt_bytes_roundtrip_in_browser() {
 
 #[wasm_bindgen_test]
 fn a_key_pair_made_in_the_browser_opens_its_own_age_files_only() {
-    let pair = js_to_json(generate_key_pair().expect("key pair"));
-    let other = js_to_json(generate_key_pair().expect("another key pair"));
-    let sealed =
-        encrypt_age("age-key-pair", b"browser-flow", field(&pair, "publicKey")).expect("encrypt");
+    let pair = js_to_json(generate_key_pair("age-key-pair").expect("key pair"));
+    let other = js_to_json(generate_key_pair("age-key-pair").expect("another key pair"));
+    let sealed = encrypt_armored("age-key-pair", b"browser-flow", field(&pair, "publicKey"))
+        .expect("encrypt");
     assert!(sealed.starts_with("-----BEGIN AGE ENCRYPTED FILE-----"));
     let opened =
         decrypt_bytes("age-key-pair", &sealed, field(&pair, "privateKey"), "").expect("decrypt");
@@ -815,8 +816,22 @@ fn a_key_pair_made_in_the_browser_opens_its_own_age_files_only() {
 }
 
 #[wasm_bindgen_test]
+fn an_ml_kem_1024_pair_opens_text_and_files_in_the_browser() {
+    const ID: &str = "cms-ml-kem-1024";
+    let pair = js_to_json(generate_key_pair(ID).expect("key pair"));
+    let (public, private) = (field(&pair, "publicKey"), field(&pair, "privateKey"));
+    let sealed = encrypt_armored(ID, b"browser-flow", public).expect("encrypt text");
+    let opened = decrypt_bytes(ID, &sealed, private, "").expect("decrypt text");
+    assert_eq!(opened, b"browser-flow");
+    let file = encrypt_file(ID, b"\0binary\xff", public).expect("encrypt file");
+    let opened = decrypt_file(ID, &file.to_vec(), private).expect("decrypt file");
+    assert_eq!(opened.to_vec(), b"\0binary\xff");
+}
+
+#[wasm_bindgen_test]
 fn a_password_opens_its_age_file_in_the_browser() {
-    let sealed = encrypt_age("age-password", b"browser-flow", "correct horse").expect("encrypt");
+    let sealed =
+        encrypt_armored("age-password", b"browser-flow", "correct horse").expect("encrypt");
     let opened = decrypt_bytes("age-password", &sealed, "correct horse", "").expect("decrypt");
     assert_eq!(opened, b"browser-flow");
 }

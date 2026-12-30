@@ -53,7 +53,7 @@ mod timestamp;
 
 pub use crate::ascii::{generate_ascii_art, list_ascii_fonts};
 pub use crate::cipher::{
-    decrypt_bytes, decrypt_file, encrypt_age, encrypt_bytes, encrypt_file, generate_key_pair,
+    decrypt_bytes, decrypt_file, encrypt_armored, encrypt_bytes, encrypt_file, generate_key_pair,
 };
 pub use crate::colors::{color_contrast, read_color};
 pub use crate::cron::{cron_runs, read_cron};

@@ -29,12 +29,9 @@ const tools = {
     'Test a JavaScript regular expression: its matches, groups and replacements':
         '測試 JavaScript 正規表示式：比對結果、群組與取代',
     'Pick parts out of a JSON document with a path': '用路徑從 JSON 取出需要的部分',
-    'Base Encoders': 'Base 編碼',
-    'Base16, Base32, Base64, Base85 and Base91, from text or a file':
-        '把文字或檔案編成 Base16、Base32、Base64、Base85、Base91',
-    'Base Decoders': 'Base 解碼',
-    'Base16 to Base91 back to text or bytes, the alphabet found for you':
-        '把 Base16 到 Base91 還原成文字或位元組，自動判斷編碼',
+    'Base Encode/Decode': 'Base 編碼／解碼',
+    'Base16, Base32, Base64, Base85 and Base91 either way, from text or a file':
+        '文字或檔案與 Base16、Base32、Base64、Base85、Base91 互轉',
     Hash: '雜湊',
     'MD5, SHA-1, SHA-2, SHA-3, CRC and FNV, plain or HMAC':
         'MD5、SHA-1、SHA-2、SHA-3、CRC 與 FNV，可加 HMAC',
@@ -47,8 +44,8 @@ const tools = {
     'Bcrypt and Argon2: hash a password, or check one against a stored hash':
         'Bcrypt 與 Argon2：產生密碼雜湊，或拿密碼核對既有的雜湊',
     'Encrypt / Decrypt': '加密／解密',
-    'With a key, a password or a key pair: AES-GCM, ChaCha20, Ascon or age':
-        '用金鑰、密碼或金鑰對：AES-GCM、ChaCha20、Ascon 或 age',
+    'With a key, a password or a post-quantum (PQC) key pair: AES-GCM, ChaCha20, ML-KEM':
+        '用金鑰、密碼或後量子（PQC）金鑰對：AES-GCM、ChaCha20、ML-KEM',
     'SSL Inspector': '憑證檢視',
     'Every field of a PEM certificate or a whole chain': '列出 PEM 憑證或整條憑證鏈的每個欄位',
     'Every UUID version, a GUID and a ULID, new on demand':
@@ -271,6 +268,7 @@ const encode = {
     'Paste encoded text': '貼上編碼後的文字',
     'Base16, Base32, Base64, Base85 or Base91 · read automatically':
         'Base16、Base32、Base64、Base85 或 Base91 · 自動判斷',
+    'A file of encoded text · nothing leaves this page': '內容是編碼文字的檔案 · 不會離開這個頁面',
     'Drop a file on the left': '把檔案拖到左邊',
     'Its bytes are read here, never uploaded': '只在這個頁面讀取，不會上傳',
     'or switch to File for binary input': '二進位內容請切換到「檔案」',
@@ -354,9 +352,8 @@ const crypto = {
     Encrypt: '加密',
     Decrypt: '解密',
     'Shared key': '共用金鑰',
-    'age file': 'age 檔',
+    'Post-quantum key pair (PQC)': '後量子金鑰對（PQC）',
     'age with a password': 'age，用密碼',
-    'age with a key pair': 'age，用金鑰對',
     'The common default. The same nonce must never be used twice with one key.':
         '最通用的選擇。同一把金鑰下，nonce 絕對不能重複使用。',
     'AES-GCM with a 24-byte key, for systems that ask for that length.':
@@ -373,8 +370,10 @@ const crypto = {
         'NIST 在 2025 年為小型裝置訂的標準（SP 800-232）。',
     'An age file anyone with the password can open, here or with age -d.':
         '知道密碼的人就能打開的 age 檔，在這裡或用 age -d 都行。',
-    'The public key locks, only the private key opens: keep it. Safe against quantum computers too (ML-KEM-768 with X25519).':
-        '公鑰負責加密，只有私鑰能解開，請保管好私鑰。也能抵擋量子電腦（ML-KEM-768 搭配 X25519）。',
+    'The public key locks, only the private key opens: keep it. Stays safe as long as either ML-KEM or X25519 does.':
+        '公鑰負責加密，只有私鑰能解開，請保管好私鑰。ML-KEM 和 X25519 只要有一個沒被破解就安全。',
+    'The public key locks, only the private key opens: keep it. The highest level of ML-KEM, which CNSA 2.0 requires.':
+        '公鑰負責加密，只有私鑰能解開，請保管好私鑰。ML-KEM 的最高等級，也是 CNSA 2.0 要求的等級。',
     Key: '金鑰',
     'New key': '產生新金鑰',
     'Copy key': '複製金鑰',
@@ -388,16 +387,17 @@ const crypto = {
         '每個檔案都用上方的密碼加密成 .age 檔 · 內容不會離開這個頁面',
     '.age files locked with the password above · nothing leaves this page':
         '用上方密碼加密的 .age 檔 · 內容不會離開這個頁面',
-    'Each becomes an .age file for the public key above · nothing leaves this page':
-        '每個檔案都用上方的公鑰加密成 .age 檔 · 內容不會離開這個頁面',
-    '.age files locked with its public key · nothing leaves this page':
-        '用對應公鑰加密的 .age 檔 · 內容不會離開這個頁面',
+    'Each is locked with the public key above · nothing leaves this page':
+        '每個檔案都用上方的公鑰加密 · 內容不會離開這個頁面',
+    'Files locked with its public key · nothing leaves this page':
+        '用對應公鑰加密的檔案 · 內容不會離開這個頁面',
     Ciphertext: '密文',
     Plaintext: '明文',
     'Type or paste text to encrypt': '輸入或貼上要加密的文字',
     'Paste the ciphertext as Base64 or hex': '貼上 Base64 或十六進位的密文',
     'Paste an age file: -----BEGIN AGE ENCRYPTED FILE-----':
         '貼上 age 檔：-----BEGIN AGE ENCRYPTED FILE-----',
+    'Paste a CMS file: -----BEGIN CMS-----': '貼上 CMS 檔：-----BEGIN CMS-----',
     'The nonce it was encrypted with': '加密時用的 nonce',
     'New for every run': '每次執行都不同',
     'The key it was encrypted with': '加密時用的金鑰',
@@ -418,12 +418,15 @@ const crypto = {
     'Encrypting…': '加密中……',
     'Decrypting…': '解密中……',
     'age file · open it here or with age -d': 'age 檔 · 在這裡或用 age -d 打開',
+    'CMS file · open it here or with OpenSSL 3.6 and later':
+        'CMS 檔 · 在這裡或用 OpenSSL 3.6 以上打開',
     'Base64 · {bytes} + 16-byte tag': 'Base64 · {bytes} + 16 位元組驗證標籤',
     'needs the key and nonce it was encrypted with': '需要加密時用的金鑰與 nonce',
     'needs the password it was encrypted with': '需要加密時用的密碼',
     'needs the private key': '需要私鑰',
-    'This is an age file: pick one of the two age algorithms to open it':
-        '這是 age 檔：請改選兩種 age 演算法之一來打開',
+    'This is an age file: pick ML-KEM-768 + X25519, or age with a password, to open it':
+        '這是 age 檔：請改選 ML-KEM-768 + X25519，或「age，用密碼」來打開',
+    'This is a CMS file: pick ML-KEM-1024 to open it': '這是 CMS 檔：請改選 ML-KEM-1024 來打開',
     '{size} of binary data · save it as a file': '{size} 的二進位資料 · 請存成檔案',
 };
 
@@ -992,12 +995,13 @@ export const wasm = {
     '{name} is required for decryption': '解密需要 {name}',
     key: '金鑰',
     'The ciphertext is not Base64 or hex': '密文不是 Base64 或十六進位',
-    '{algorithm} makes an age file: use encrypt_age':
-        '{algorithm} 產生的是 age 檔：請用 encrypt_age',
-    '{algorithm} makes an age file': '{algorithm} 產生的是 age 檔',
+    '{algorithm} makes a file of its own: use encrypt_armored':
+        '{algorithm} 產生的是自己格式的檔案：請用 encrypt_armored',
+    '{algorithm} makes a file of its own': '{algorithm} 產生的是自己格式的檔案',
+    '{algorithm} has no key pair': '{algorithm} 沒有金鑰對',
     "unsupported algorithm '{name}'": '不支援的演算法「{name}」',
     'Too short to be a file this page encrypted': '太短了，不是這個頁面加密的檔案',
-    '{name} is not an age format': '{name} 不是 age 格式',
+    '{name} has no armored form': '{name} 沒有文字格式',
     'Not an age file': '不是 age 檔',
     'This file needs more memory than a page can use: open it with the age command':
         '這個檔案需要的記憶體超過網頁能用的上限：請用 age 指令打開',
@@ -1007,6 +1011,21 @@ export const wasm = {
         '這個頁面不能用這把公鑰：公鑰的開頭是 age1pq1',
     'Not a private key this page can use: it starts with AGE-SECRET-KEY-PQ-1':
         '這個頁面不能用這把私鑰：私鑰的開頭是 AGE-SECRET-KEY-PQ-1',
+    'Not a public key this page can use: an ML-KEM-1024 key starts with -----BEGIN PUBLIC KEY-----':
+        '這個頁面不能用這把公鑰：ML-KEM-1024 公鑰的開頭是 -----BEGIN PUBLIC KEY-----',
+    'Not a private key this page can use: an ML-KEM-1024 key starts with -----BEGIN PRIVATE KEY-----':
+        '這個頁面不能用這把私鑰：ML-KEM-1024 私鑰的開頭是 -----BEGIN PRIVATE KEY-----',
+    'Not a CMS file this page can read': '不是這個頁面讀得懂的 CMS 檔',
+    'This CMS file was written as a stream: make it without -stream':
+        '這個 CMS 檔是以串流方式寫的：產生時請不要加 -stream',
+    'Nothing in this CMS file shows whether it was changed: make it with AES-256-GCM':
+        '這個 CMS 檔無法檢查內容有沒有被改過：請改用 AES-256-GCM 產生',
+    'This CMS file is not encrypted': '這個 CMS 檔沒有加密',
+    'This CMS file is not locked with an ML-KEM-1024 key':
+        '這個 CMS 檔不是用 ML-KEM-1024 金鑰加密的',
+    'This CMS file is not encrypted with AES-256-GCM': '這個 CMS 檔不是用 AES-256-GCM 加密的',
+    'This CMS file has a key this page cannot unwrap: it reads HKDF with AES-256 key wrap':
+        '這個 CMS 檔裡有這個頁面解不開的金鑰：只支援 HKDF 加 AES-256 金鑰包裝',
 
     // Cron
     'Start time out of range': '開始時間超出範圍',

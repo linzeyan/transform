@@ -4,8 +4,8 @@ A lightweight Rust/WebAssembly rewrite of the original `transform-go` toolbox. I
 
 - UUID & ULID generation (v1-v8, GUID uppercase)
 - User-Agent catalog with quick filtering
-- Base encoders/decoders + hash digests
-- Encryption with a shared key (AES-GCM, AES-GCM-SIV, ChaCha20-Poly1305, XChaCha20-Poly1305, Ascon), a password or a post-quantum key pair ([age](https://age-encryption.org) files)
+- Base16, 32, 64, 85 and 91 on one page, both ways, from text or a file; hash digests
+- Encryption with a shared key (AES-GCM, AES-GCM-SIV, ChaCha20-Poly1305, XChaCha20-Poly1305, Ascon), a password, or a post-quantum (PQC) key pair: ML-KEM-768 + X25519 in [age](https://age-encryption.org) files, ML-KEM-1024 in CMS files ([with OpenSSL](#ml-kem-1024-files-and-openssl))
 - URL & JWT encode/decode helpers
 - Number-base converter, IPv4 calculator
 - Cron expressions in words, field by field, with their next runs in any zone, and a builder that writes them
@@ -18,6 +18,20 @@ A lightweight Rust/WebAssembly rewrite of the original `transform-go` toolbox. I
 - curl commands as code in JavaScript, Python, Go, Rust, Swift, Java, C#, PHP and Ruby
 
 The page speaks English and Traditional Chinese (正體中文). It follows the browser's language, and the menu in the sidebar changes it.
+
+### ML-KEM-1024 files and OpenSSL
+
+OpenSSL 3.6 or later opens the CMS files the page writes, and the page takes keys made by OpenSSL:
+
+```bash
+openssl genpkey -algorithm ML-KEM-1024 -out private.pem
+openssl pkey -in private.pem -pubout -out public.pem
+
+openssl cms -decrypt -inform DER -in report.pdf.p7m -inkey private.pem -out report.pdf  # a file
+openssl cms -decrypt -inform PEM -in message.pem -inkey private.pem                     # text copied from the page
+```
+
+The page opens what `openssl cms -encrypt` writes for an ML-KEM-1024 certificate when it is run with `-binary -aes-256-gcm` and without `-stream`.
 
 ## Project layout
 

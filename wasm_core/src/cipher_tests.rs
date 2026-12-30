@@ -208,9 +208,10 @@ fn files_made_by_the_age_command_open() {
 
 #[test]
 fn a_key_pair_opens_what_its_public_key_locked_and_no_other_does() {
-    let ours = generate_key_pair_internal();
-    let theirs = generate_key_pair_internal();
-    let text = encrypt_age_internal("age-key-pair", MESSAGE.as_bytes(), &ours.public_key).unwrap();
+    let ours = generate_key_pair_internal("age-key-pair").unwrap();
+    let theirs = generate_key_pair_internal("age-key-pair").unwrap();
+    let text =
+        encrypt_armored_internal("age-key-pair", MESSAGE.as_bytes(), &ours.public_key).unwrap();
     assert!(text.starts_with("-----BEGIN AGE ENCRYPTED FILE-----\n"));
     let open = |key: &str| decrypt_bytes_internal("age-key-pair", &text, key, "");
     assert_eq!(open(&ours.private_key).unwrap(), MESSAGE.as_bytes());
@@ -223,6 +224,37 @@ fn a_key_pair_opens_what_its_public_key_locked_and_no_other_does() {
     assert_eq!(opened, b"\0binary\xff");
 }
 
+/// What a key pair locks stays text when it was text, and says what it is.
+#[test]
+fn an_ml_kem_1024_pair_locks_text_into_pem_and_files_into_der() {
+    const ID: &str = "cms-ml-kem-1024";
+    let pair = generate_key_pair_internal(ID).unwrap();
+    assert!(pair.public_key.starts_with("-----BEGIN PUBLIC KEY-----\n"));
+    assert!(
+        pair.private_key
+            .starts_with("-----BEGIN PRIVATE KEY-----\n")
+    );
+    let text = encrypt_armored_internal(ID, MESSAGE.as_bytes(), &pair.public_key).unwrap();
+    assert!(text.starts_with("-----BEGIN CMS-----\n"));
+    assert!(text.lines().all(|line| line.len() <= 64));
+    let plain = decrypt_bytes_internal(ID, &text, &pair.private_key, "").unwrap();
+    assert_eq!(plain, MESSAGE.as_bytes());
+
+    let file = encrypt_file_internal(ID, b"\0binary\xff", &pair.public_key).unwrap();
+    assert_eq!(file[0], 0x30);
+    assert_eq!(
+        cms::decrypt(&file, &pair.private_key).unwrap(),
+        b"\0binary\xff"
+    );
+}
+
+#[test]
+fn only_key_pair_algorithms_make_a_key_pair() {
+    for id in ["aes-256-gcm", "age-password", "ml-kem-1024"] {
+        assert!(generate_key_pair_internal(id).is_err(), "{id}");
+    }
+}
+
 #[test]
 fn a_wrong_password_and_a_wrong_file_say_so() {
     let open =
@@ -231,13 +263,13 @@ fn a_wrong_password_and_a_wrong_file_say_so() {
     assert_eq!(open(AGE_PASSWORD_FILE, ""), "Enter a password");
     assert_eq!(open("aGVsbG8=", "hunter2"), "Not an age file");
     assert_eq!(open(AGE_KEY_PAIR_FILE, "hunter2"), "decryption failed");
-    let err = encrypt_age_internal("age-password", b"x", "").unwrap_err();
+    let err = encrypt_armored_internal("age-password", b"x", "").unwrap_err();
     assert_eq!(err, "Enter a password");
 }
 
 #[test]
 fn a_password_costs_what_owasp_asks_for() {
-    let text = encrypt_age_internal("age-password", MESSAGE.as_bytes(), "十點見").unwrap();
+    let text = encrypt_armored_internal("age-password", MESSAGE.as_bytes(), "十點見").unwrap();
     let plain = decrypt_bytes_internal("age-password", &text, "十點見", "").unwrap();
     assert_eq!(plain, MESSAGE.as_bytes());
     let body: String = text.lines().filter(|line| !line.starts_with('-')).collect();

@@ -23,6 +23,9 @@ use wasm_bindgen::prelude::*;
 
 use crate::random_bytes;
 
+#[path = "cms.rs"]
+mod cms;
+
 /// The page tells a wrong secret from a malformed one by this prefix.
 const FAILED: &str = "decryption failed";
 /// Every shared-key cipher here ends with a tag of this length.
@@ -81,6 +84,8 @@ enum Scheme {
     Password,
     /// An age file for one key pair (ML-KEM-768 with X25519).
     KeyPair,
+    /// A CMS file for one ML-KEM-1024 key pair.
+    Cms,
 }
 
 fn parse_scheme(name: &str) -> Result<Scheme, String> {
@@ -94,6 +99,7 @@ fn parse_scheme(name: &str) -> Result<Scheme, String> {
     match id {
         "age-password" => Ok(Scheme::Password),
         "age-key-pair" => Ok(Scheme::KeyPair),
+        "cms-ml-kem-1024" => Ok(Scheme::Cms),
         _ => SUITES
             .iter()
             .find(|suite| suite.id == id)
@@ -200,7 +206,9 @@ pub(crate) fn encrypt_bytes_internal(
     nonce: Option<String>,
 ) -> Result<CipherOutput, String> {
     let Scheme::Shared(suite) = parse_scheme(algorithm)? else {
-        return Err(format!("{algorithm} makes an age file: use encrypt_age"));
+        return Err(format!(
+            "{algorithm} makes a file of its own: use encrypt_armored"
+        ));
     };
     let key = read_or_make(key, suite.key_len, "key")?;
     let nonce = read_or_make(nonce, suite.nonce_len, "nonce")?;
@@ -216,8 +224,8 @@ pub(crate) fn encrypt_bytes_internal(
 }
 
 #[wasm_bindgen]
-/// Decrypts a ciphertext given as Base64 or hex, or an armored age file. `key` is the
-/// shared key, the password or the private key; the last two take no `nonce`.
+/// Decrypts a ciphertext given as Base64 or hex, an armored age file or a CMS file. `key`
+/// is the shared key, the password or the private key; the last two take no `nonce`.
 pub fn decrypt_bytes(
     algorithm: &str,
     ciphertext: &str,
@@ -235,7 +243,10 @@ pub(crate) fn decrypt_bytes_internal(
 ) -> Result<Vec<u8>, String> {
     let scheme = parse_scheme(algorithm)?;
     let Scheme::Shared(suite) = scheme else {
-        return open_age(&scheme, &read_ciphertext(ciphertext)?, key);
+        return match scheme {
+            Scheme::Cms => cms::decrypt(ciphertext.trim().as_bytes(), key),
+            _ => open_age(&scheme, &read_ciphertext(ciphertext)?, key),
+        };
     };
     let key = read_required(key, suite.key_len, "key")?;
     let nonce = read_required(nonce, suite.nonce_len, "nonce")?;
@@ -249,7 +260,8 @@ pub(crate) fn decrypt_bytes_internal(
 
 #[wasm_bindgen]
 /// Encrypts a file. With a shared key: the nonce, drawn fresh, then the ciphertext with
-/// its tag. With a password or a public key: an age file.
+/// its tag. With a password or a public key: an age file, or for `cms-ml-kem-1024` a CMS
+/// file in DER.
 pub fn encrypt_file(algorithm: &str, data: &[u8], key: &str) -> Result<Uint8Array, JsValue> {
     encrypt_file_internal(algorithm, data, key)
         .map(|out| Uint8Array::from(out.as_slice()))
@@ -264,6 +276,7 @@ pub(crate) fn encrypt_file_internal(
     let scheme = parse_scheme(algorithm)?;
     let Scheme::Shared(suite) = scheme else {
         return match scheme {
+            Scheme::Cms => return cms::encrypt(data, key),
             Scheme::Password => age::encrypt(&password_recipient(key)?, data),
             _ => age::encrypt(&public_key(key)?, data),
         }
@@ -285,6 +298,7 @@ pub fn decrypt_file(algorithm: &str, data: &[u8], key: &str) -> Result<Uint8Arra
     match parse_scheme(algorithm) {
         Ok(Scheme::Shared(_)) | Err(_) => decrypt_file_internal(algorithm, &mut data.to_vec(), key)
             .map(|plain| Uint8Array::from(&*plain)),
+        Ok(Scheme::Cms) => cms::decrypt(data, key).map(|plain| Uint8Array::from(plain.as_slice())),
         Ok(scheme) => open_age(&scheme, data, key).map(|plain| Uint8Array::from(plain.as_slice())),
     }
     .map_err(|err| JsValue::from_str(&err))
@@ -296,7 +310,7 @@ pub(crate) fn decrypt_file_internal<'a>(
     key: &str,
 ) -> Result<&'a mut [u8], String> {
     let Scheme::Shared(suite) = parse_scheme(algorithm)? else {
-        return Err(format!("{algorithm} makes an age file"));
+        return Err(format!("{algorithm} makes a file of its own"));
     };
     let key = read_required(key, suite.key_len, "key")?;
     if data.len() < suite.nonce_len + TAG_LEN {
@@ -311,14 +325,15 @@ pub(crate) fn decrypt_file_internal<'a>(
 }
 
 #[wasm_bindgen]
-/// Encrypts bytes into an armored age file, text that survives a chat or a mail:
-/// `algorithm` is `age-password` (`key` is the password) or `age-key-pair` (`key` is the
-/// public key, `age1pq…`). `age -d` opens it.
-pub fn encrypt_age(algorithm: &str, plaintext: &[u8], key: &str) -> Result<String, JsValue> {
-    encrypt_age_internal(algorithm, plaintext, key).map_err(|err| JsValue::from_str(&err))
+/// Encrypts bytes into text that survives a chat or a mail. `algorithm` is `age-password`
+/// (`key` is the password) or `age-key-pair` (`key` is the public key, `age1pq…`), which
+/// `age -d` opens, or `cms-ml-kem-1024` (`key` is the public key in PEM), which
+/// `openssl cms -decrypt -inform PEM -inkey private.pem` opens.
+pub fn encrypt_armored(algorithm: &str, plaintext: &[u8], key: &str) -> Result<String, JsValue> {
+    encrypt_armored_internal(algorithm, plaintext, key).map_err(|err| JsValue::from_str(&err))
 }
 
-pub(crate) fn encrypt_age_internal(
+pub(crate) fn encrypt_armored_internal(
     algorithm: &str,
     plaintext: &[u8],
     key: &str,
@@ -326,7 +341,8 @@ pub(crate) fn encrypt_age_internal(
     match parse_scheme(algorithm)? {
         Scheme::Password => age::encrypt_and_armor(&password_recipient(key)?, plaintext),
         Scheme::KeyPair => age::encrypt_and_armor(&public_key(key)?, plaintext),
-        Scheme::Shared(suite) => return Err(format!("{} is not an age format", suite.id)),
+        Scheme::Cms => return Ok(cms::pem("CMS", &cms::encrypt(plaintext, key)?)),
+        Scheme::Shared(suite) => return Err(format!("{} has no armored form", suite.id)),
     }
     .map_err(|err| err.to_string())
 }
@@ -408,18 +424,26 @@ pub(crate) struct KeyPair {
 }
 
 #[wasm_bindgen]
-/// A new `publicKey` (`age1pq1…`) and `privateKey` (`AGE-SECRET-KEY-PQ-1…`), as
-/// `age-keygen -pq` makes them.
-pub fn generate_key_pair() -> Result<JsValue, JsValue> {
-    serde_wasm_bindgen::to_value(&generate_key_pair_internal())
-        .map_err(|err| JsValue::from_str(&err.to_string()))
+/// A new `publicKey` and `privateKey`. For `age-key-pair`, `age1pq1…` and
+/// `AGE-SECRET-KEY-PQ-1…` as `age-keygen -pq` makes them; for `cms-ml-kem-1024`, both in
+/// PEM as `openssl genpkey -algorithm ML-KEM-1024` makes them.
+pub fn generate_key_pair(algorithm: &str) -> Result<JsValue, JsValue> {
+    generate_key_pair_internal(algorithm)
+        .and_then(|pair| serde_wasm_bindgen::to_value(&pair).map_err(|err| err.to_string()))
+        .map_err(|err| JsValue::from_str(&err))
 }
 
-pub(crate) fn generate_key_pair_internal() -> KeyPair {
-    let identity = age::pq::Identity::generate();
-    KeyPair {
-        public_key: identity.to_public().to_string(),
-        private_key: identity.to_string().expose_secret().to_string(),
+pub(crate) fn generate_key_pair_internal(algorithm: &str) -> Result<KeyPair, String> {
+    match parse_scheme(algorithm)? {
+        Scheme::KeyPair => {
+            let identity = age::pq::Identity::generate();
+            Ok(KeyPair {
+                public_key: identity.to_public().to_string(),
+                private_key: identity.to_string().expose_secret().to_string(),
+            })
+        }
+        Scheme::Cms => Ok(cms::generate_key_pair()),
+        _ => Err(format!("{algorithm} has no key pair")),
     }
 }
 
