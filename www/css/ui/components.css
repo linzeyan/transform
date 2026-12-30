@@ -1475,11 +1475,11 @@ kbd {
 }
 
 /* Two tints in turn, or matches that touch would read as one. */
-::highlight(match-odd) {
+.marked > div::highlight(match-odd) {
     background-color: var(--ui-match);
 }
 
-::highlight(match-even) {
+.marked > div::highlight(match-even) {
     background-color: var(--ui-match-next);
 }
 

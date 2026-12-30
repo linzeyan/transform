@@ -1011,7 +1011,7 @@ const state = {
         timer: null,
     },
     // `deadline` runs while the worker does.
-    regex: { mode: 'match', worker: null, deadline: null, timer: null },
+    regex: { mode: 'match', worker: null, deadline: null, outdated: false, timer: null },
     jsonPath: { paths: false, timer: null },
     colorTimer: null,
     curlTimer: null,
@@ -5380,6 +5380,7 @@ const regexRowLimit = 500;
 const regexMarkLimit = 10_000;
 const regexMarkedText = 1_000_000;
 const regexSeconds = 2;
+const regexRestartWait = 500;
 const regexSample = {
     pattern: String.raw`(?<year>\d{4})-(?<month>\d\d)-(?<day>\d\d)`,
     replacement: '$<day>/$<month>/$<year>',
@@ -5518,6 +5519,7 @@ function stopRegex() {
     const { regex } = state;
     clearTimeout(regex.deadline);
     regex.deadline = null;
+    regex.outdated = false;
     if (!regex.worker) return;
     regex.worker.onmessage = null;
     regex.worker.terminate();
@@ -5528,9 +5530,11 @@ function startRegexWorker() {
     const url = URL.createObjectURL(new Blob([`(${regexWorker})()`], { type: 'text/javascript' }));
     const worker = new Worker(url);
     worker.onmessage = ({ data }) => {
-        clearTimeout(state.regex.deadline);
-        state.regex.deadline = null;
-        showRegex(data);
+        const { regex } = state;
+        clearTimeout(regex.deadline);
+        regex.deadline = null;
+        if (regex.outdated) runRegex();
+        else showRegex(data);
     };
     worker.onerror = (event) => {
         stopRegex();
@@ -5543,8 +5547,15 @@ function startRegexWorker() {
 function runRegex() {
     const { regex } = state;
     clearTimeout(regex.timer);
-    // Still on an older question.
-    if (regex.deadline) stopRegex();
+    // Still on an older question: its answer, or the end of the wait, starts this one.
+    regex.outdated = Boolean(regex.deadline);
+    if (regex.outdated) {
+        regex.timer = setTimeout(() => {
+            stopRegex();
+            runRegex();
+        }, regexRestartWait);
+        return;
+    }
     const pattern = elements.regexPattern.value;
     const flags = regexFlags();
     const text = elements.regexText.value;
@@ -5571,7 +5582,12 @@ function runRegex() {
     );
     regex.worker ??= startRegexWorker();
     regex.deadline = setTimeout(() => {
+        const { outdated } = regex;
         stopRegex();
+        if (outdated) {
+            runRegex();
+            return;
+        }
         showRegex({
             error: t(
                 'Stopped after {count} s: this pattern has too many ways to try on this text. A repeat inside a repeat, like (a+)+, does that.',
