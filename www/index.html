@@ -1623,17 +1623,19 @@
                 <!-- SSH Key: a key pair in OpenSSH format, public and private side by side. -->
                 <div id="sshWorkspace" class="tool-body" hidden>
                     <div class="bar">
-                        <div class="seg" id="sshType" role="group" aria-label="Key type">
-                            <button type="button" data-type="ecdsa-p521" aria-pressed="true">
-                                ECDSA P-521
-                            </button>
-                            <button type="button" data-type="ecdsa-p384" aria-pressed="false">
-                                ECDSA P-384
-                            </button>
-                            <button type="button" data-type="rsa-4096" aria-pressed="false">
-                                RSA 4096
-                            </button>
-                        </div>
+                        <label class="field">
+                            <span class="label">Key type</span>
+                            <select id="sshType">
+                                <optgroup label="Post-quantum (PQC)">
+                                    <option value="mldsa87-p384">ML-DSA-87 + ECDSA P-384</option>
+                                    <option value="mldsa44-ed25519">ML-DSA-44 + Ed25519</option>
+                                </optgroup>
+                                <optgroup label="Elliptic curve">
+                                    <option value="ecdsa-p521" selected>ECDSA P-521</option>
+                                    <option value="ecdsa-p384">ECDSA P-384</option>
+                                </optgroup>
+                            </select>
+                        </label>
                         <label class="field grow">
                             <span class="label">Comment</span>
                             <input
@@ -1649,6 +1651,7 @@
                                 Generate <kbd data-keys="run">⌘↵</kbd>
                             </button>
                         </div>
+                        <p class="bar-note" id="sshNote" role="status" hidden></p>
                     </div>
                     <div class="split">
                         <section class="pane">

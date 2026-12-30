@@ -6,6 +6,7 @@ A lightweight Rust/WebAssembly rewrite of the original `transform-go` toolbox. I
 - User-Agent catalog with quick filtering
 - Base16, 32, 64, 85 and 91 on one page, both ways, from text or a file; hash digests
 - Encryption with a shared key (AES-GCM, AES-GCM-SIV, ChaCha20-Poly1305, XChaCha20-Poly1305, Ascon), a password, or a post-quantum (PQC) key pair: ML-KEM-768 + X25519 in [age](https://age-encryption.org) files, ML-KEM-1024 in CMS files ([with OpenSSL](#ml-kem-1024-files-and-openssl))
+- SSH key pairs in OpenSSH format: post-quantum (PQC) ML-DSA-87 + ECDSA P-384 (OpenSSH 10.7 or later) and ML-DSA-44 + Ed25519 (10.6 or later), or ECDSA P-521 and P-384
 - URL & JWT encode/decode helpers
 - Number-base converter, IPv4 calculator
 - Cron expressions in words, field by field, with their next runs in any zone, and a builder that writes them

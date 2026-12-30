@@ -28,9 +28,9 @@ use serde_json::Value;
 use sha1::Sha1;
 use sha2::{Digest, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256};
 use sha3::{Sha3_224, Sha3_256, Sha3_384, Sha3_512};
-use ssh_key::private::{KeypairData, RsaKeypair};
 use ssh_key::{
-    Algorithm, EcdsaCurve, HashAlg, LineEnding, PrivateKey, PublicKey, rand_core::OsRng,
+    Algorithm, EcdsaCurve, HashAlg, LineEnding, PrivateKey, PublicKey, getrandom::SysRng,
+    rand_core::UnwrapErr,
 };
 use uuid as uuid_crate;
 use uuid_crate::{Context, NoContext, Timestamp};
@@ -379,8 +379,9 @@ struct SshKeyPair {
 
 #[wasm_bindgen]
 /// Generates an unencrypted SSH key pair in OpenSSH format.
-/// `key_type`: "ecdsa-p521", "ecdsa-p384" or "rsa-4096". `comment`: appended to the public
-/// key. Security-key types (`*-sk`) need the hardware token, so a page can't make them.
+/// `key_type`: "mldsa87-p384", "mldsa44-ed25519", "ecdsa-p521" or "ecdsa-p384". `comment`:
+/// appended to the public key. Security-key types (`*-sk`) need the hardware token, so a page
+/// can't make them.
 pub fn generate_ssh_key(key_type: &str, comment: &str) -> Result<JsValue, JsValue> {
     generate_ssh_key_internal(key_type, comment)
         .and_then(|pair| serde_wasm_bindgen::to_value(&pair).map_err(|e| e.to_string()))
@@ -388,16 +389,24 @@ pub fn generate_ssh_key(key_type: &str, comment: &str) -> Result<JsValue, JsValu
 }
 
 fn generate_ssh_key_internal(key_type: &str, comment: &str) -> Result<SshKeyPair, String> {
-    let mut rng = OsRng;
-    let mut ecdsa = |curve| PrivateKey::random(&mut rng, Algorithm::Ecdsa { curve });
-    let mut private = match key_type {
-        "ecdsa-p521" => ecdsa(EcdsaCurve::NistP521),
-        "ecdsa-p384" => ecdsa(EcdsaCurve::NistP384),
-        "rsa-4096" => RsaKeypair::random(&mut rng, 4096)
-            .and_then(|pair| PrivateKey::try_from(KeypairData::from(pair))),
-        _ => return Err("unsupported key type (use ecdsa-p521, ecdsa-p384 or rsa-4096)".into()),
-    }
-    .map_err(|e| e.to_string())?;
+    let algorithm = match key_type {
+        "mldsa87-p384" => Algorithm::MlDsa87P384,
+        "mldsa44-ed25519" => Algorithm::MlDsa44Ed25519,
+        "ecdsa-p521" => Algorithm::Ecdsa {
+            curve: EcdsaCurve::NistP521,
+        },
+        "ecdsa-p384" => Algorithm::Ecdsa {
+            curve: EcdsaCurve::NistP384,
+        },
+        _ => {
+            return Err(
+                "unsupported key type (use mldsa87-p384, mldsa44-ed25519, ecdsa-p521 or ecdsa-p384)"
+                    .into(),
+            );
+        }
+    };
+    let mut private =
+        PrivateKey::random(&mut UnwrapErr(SysRng), algorithm).map_err(|e| e.to_string())?;
     private.set_comment(comment);
     let public: PublicKey = private.public_key().clone();
     let public_text = public

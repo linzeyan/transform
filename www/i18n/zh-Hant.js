@@ -67,7 +67,8 @@ const tools = {
     'Sample rows for a MySQL table, JSON or JSON Schema':
         '為 MySQL 資料表、JSON 或 JSON Schema 產生範例資料',
     'SSH Key': 'SSH 金鑰',
-    'ECDSA or RSA key pairs in OpenSSH format': 'OpenSSH 格式的 ECDSA 或 RSA 金鑰對',
+    'Post-quantum (PQC) or ECDSA key pairs in OpenSSH format':
+        'OpenSSH 格式的後量子（PQC）或 ECDSA 金鑰對',
     'Browser Fingerprint': '瀏覽器指紋',
     'What this browser tells every site without asking': '這個瀏覽器不必詢問就會告訴每個網站的資訊',
     'HTML / SVG Preview': 'HTML／SVG 預覽',
@@ -605,10 +606,15 @@ const generate = {
     Any: '不限',
     'None for this browser on this platform': '這個瀏覽器在這個平台上沒有',
     'Key type': '金鑰類型',
+    'Post-quantum (PQC)': '後量子（PQC）',
+    'Elliptic curve': '橢圓曲線',
+    'Needs OpenSSH 10.7 or later on your computer and the server. GitHub and GitLab do not accept it yet (December 2026).':
+        '你的電腦和伺服器都要 OpenSSH 10.7 以上。GitHub 和 GitLab 都還不收（2026 年 12 月）。',
+    'Needs OpenSSH 10.6 or later on your computer and the server. GitLab accepts it, GitHub does not yet (December 2026).':
+        '你的電腦和伺服器都要 OpenSSH 10.6 以上。GitLab 可以用，GitHub 還不收（2026 年 12 月）。',
     Comment: '註解',
     'Goes in ~/.ssh/authorized_keys on the server': '放進伺服器的 ~/.ssh/authorized_keys',
     'stays with you, unencrypted': '自己保管，沒有加密',
-    'Generating…': '產生中……',
     Count: '數量',
     Symbols: '符號',
     'Leave out': '排除',
@@ -1223,8 +1229,8 @@ export const wasm = {
     'digits must be between 4 and 10': '位數必須介於 4 到 10',
 
     // SSH keys and sample rows
-    'unsupported key type (use ecdsa-p521, ecdsa-p384 or rsa-4096)':
-        '不支援的金鑰類型（請用 ecdsa-p521、ecdsa-p384 或 rsa-4096）',
+    'unsupported key type (use mldsa87-p384, mldsa44-ed25519, ecdsa-p521 or ecdsa-p384)':
+        '不支援的金鑰類型（請用 mldsa87-p384、mldsa44-ed25519、ecdsa-p521 或 ecdsa-p384）',
     'Row count must be greater than zero': '列數必須大於 0',
     'Row count must be 100 or less': '列數不能超過 100',
     'No CREATE TABLE statements detected': '找不到 CREATE TABLE 陳述式',

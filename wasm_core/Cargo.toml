@@ -50,7 +50,7 @@ rmpv = "1"
 bcrypt = "0.15"
 argon2 = { version = "0.5", features = ["std"] }
 password-hash = "0.5"
-ssh-key = { version = "0.6", features = ["p384", "p521", "rsa", "rand_core"] }
+ssh-key = { version = "0.7.1", features = ["getrandom", "mldsa44-ed25519", "mldsa87-p384", "p521"] }
 rand_core = "0.6"
 x509-parser = "0.16"
 time = { version = "0.3.47", features = ["formatting"] }
@@ -84,8 +84,8 @@ serde_json_path = "0.7"
 color = "0.3"
 
 # Each getrandom major needs its browser backend switched on by someone: 0.2 for
-# bcrypt and rand_core 0.6 (ssh-key, aes-gcm), which arrow2 used to do as a side
-# effect, and 0.4 for arrow-avro's sync markers.
+# bcrypt and rand_core 0.6 (aes-gcm), which arrow2 used to do as a side effect,
+# and 0.4 for ssh-key and arrow-avro's sync markers.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom_02 = { package = "getrandom", version = "0.2", features = ["js"] }
 getrandom_04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
@@ -97,8 +97,4 @@ wasm-bindgen-test = "0.3"
 [profile.dev.package.scrypt]
 opt-level = 3
 [profile.dev.package.salsa20]
-opt-level = 3
-
-# RSA 4096 keys.
-[profile.dev.package.num-bigint-dig]
 opt-level = 3

@@ -1772,38 +1772,42 @@ fn a_wep_network_gets_no_code() {
 
 #[test]
 fn ssh_keys_are_of_the_size_their_name_says() {
-    for (key_type, algorithm, bits) in [
-        ("ecdsa-p521", "ecdsa-sha2-nistp521", 521),
-        ("ecdsa-p384", "ecdsa-sha2-nistp384", 384),
-        ("rsa-4096", "ssh-rsa", 4096),
+    // Bytes of the public key after its name: SEC1 points are 0x04, x and y; an ML-DSA key is
+    // 2592 or 1312 bytes, with a P-384 point (and its length) or 32 bytes of Ed25519 behind it.
+    for (key_type, algorithm, bytes) in [
+        ("mldsa87-p384", "ssh-mldsa87-p384", 2592 + 4 + 97),
+        ("mldsa44-ed25519", "ssh-mldsa44-ed25519", 1312 + 32),
+        ("ecdsa-p521", "ecdsa-sha2-nistp521", 1 + 2 * 66),
+        ("ecdsa-p384", "ecdsa-sha2-nistp384", 1 + 2 * 48),
     ] {
         let pair = generate_ssh_key_internal(key_type, "user@machine").expect(key_type);
-        assert!(pair.public_key.starts_with(algorithm), "{key_type}");
+        assert_eq!(pair.public_key.split(' ').next(), Some(algorithm));
         assert!(pair.public_key.ends_with(" user@machine"), "{key_type}");
         let private = PrivateKey::from_openssh(&pair.private_key).expect("parse private key");
         let public = PublicKey::from_openssh(&pair.public_key).expect("parse public key");
         assert_eq!(private.public_key(), &public, "{key_type}");
-        let size = match public.key_data() {
-            // 0x04, then x and y.
-            ssh_key::public::KeyData::Ecdsa(key) => match key.as_sec1_bytes().len() / 2 {
-                66 => 521,
-                bytes => bytes * 8,
-            },
-            ssh_key::public::KeyData::Rsa(key) => key.n.as_positive_bytes().unwrap().len() * 8,
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(size, bits, "{key_type}");
+        let blob = B64_STD
+            .decode(pair.public_key.split(' ').nth(1).unwrap())
+            .unwrap();
+        // The last field is the key itself; an ECDSA key names its curve before it.
+        let mut rest = blob.as_slice();
+        let mut key: &[u8] = &[];
+        while let Some((length, tail)) = rest.split_first_chunk::<4>() {
+            (key, rest) = tail.split_at(u32::from_be_bytes(*length) as usize);
+        }
+        assert_eq!(key.len(), bytes, "{key_type}");
     }
 }
 
 #[test]
 fn ssh_keys_short_or_impossible_here_are_refused() {
-    // Ed25519 exists in one size, 256 bits. A security key's private half lives in the token.
+    // Ed25519 alone exists in one size, 256 bits. A security key's private half lives in the token.
     for key_type in [
         "ed25519",
         "ecdsa-p256",
         "rsa",
         "rsa-2048",
+        "rsa-4096",
         "dsa",
         "ed25519-sk",
     ] {

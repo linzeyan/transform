@@ -704,7 +704,7 @@ const toolGroups = [
             {
                 id: 'generator-ssh',
                 label: t('SSH Key'),
-                description: t('ECDSA or RSA key pairs in OpenSSH format'),
+                description: t('Post-quantum (PQC) or ECDSA key pairs in OpenSSH format'),
             },
         ],
     },
@@ -969,7 +969,7 @@ const state = {
     },
     ascii: { align: 'left', timer: null },
     qr: { mode: 'otp', result: null, timer: null, logo: null, cornersLinked: true },
-    ssh: { type: 'ecdsa-p521', key: null },
+    ssh: { key: null },
     // Ticks while the input is relative to now ("now - 3d").
     timestampTimer: null,
     totpTimer: null,
@@ -1524,6 +1524,7 @@ function cacheElements() {
     elements.uaResults = document.getElementById('uaResults');
     elements.sshType = document.getElementById('sshType');
     elements.sshComment = document.getElementById('sshComment');
+    elements.sshNote = document.getElementById('sshNote');
     elements.sshGenerate = document.getElementById('sshGenerate');
     elements.sshFingerprint = document.getElementById('sshFingerprint');
     elements.sshSavePublic = document.getElementById('sshSavePublic');
@@ -2193,9 +2194,7 @@ function bindUI() {
         event.target.value = '';
     });
     bindFileDrop(elements.qrParseDrop, addQrParseFiles);
-    bindChoice(elements.sshType, ({ type }) => {
-        state.ssh.type = type;
-    });
+    elements.sshType?.addEventListener('change', runSshGenerator);
     elements.sshGenerate?.addEventListener('click', runSshGenerator);
     elements.sshSavePublic?.addEventListener('click', () => saveSshKey('public'));
     elements.sshSavePrivate?.addEventListener('click', () => saveSshKey('private'));
@@ -6570,41 +6569,52 @@ function normalizeQrResult(result) {
     };
 }
 
-// SSH Key: ECDSA takes no time, so the tool opens with a key; RSA waits for the button.
+// The names ssh-keygen gives, so the files can go straight into ~/.ssh.
+const sshKeyTypes = {
+    'mldsa87-p384': {
+        file: 'id_mldsa87_p384',
+        note: t(
+            'Needs OpenSSH 10.7 or later on your computer and the server. GitHub and GitLab do not accept it yet (December 2026).'
+        ),
+    },
+    'mldsa44-ed25519': {
+        file: 'id_mldsa44_ed25519',
+        note: t(
+            'Needs OpenSSH 10.6 or later on your computer and the server. GitLab accepts it, GitHub does not yet (December 2026).'
+        ),
+    },
+    'ecdsa-p521': { file: 'id_ecdsa' },
+    'ecdsa-p384': { file: 'id_ecdsa' },
+};
+
 function activateSshTool() {
-    if (!state.ssh.key && state.ssh.type !== 'rsa-4096') runSshGenerator();
+    if (!state.ssh.key) runSshGenerator();
 }
 
 function runSshGenerator() {
     if (!isSshTool(state.currentTool) || !state.wasmReady) return;
-    // A 4096-bit RSA key takes seconds in wasm: let "Generating…" paint before the work starts.
-    setStatus(t('Generating…'));
-    requestAnimationFrame(() =>
-        setTimeout(() => {
-            try {
-                const { type } = state.ssh;
-                const key = normalizeMapResult(
-                    generate_ssh_key(type, elements.sshComment.value.trim())
-                );
-                state.ssh.key = { ...key, type };
-                elements.sshPublic.value = key.publicKey;
-                elements.sshPrivate.value = key.privateKey;
-                elements.sshFingerprint.textContent = key.fingerprint;
-                setStatus('');
-            } catch (err) {
-                setStatus(say(err), true);
-            }
-        }, 0)
-    );
+    const type = elements.sshType.value;
+    const { note } = sshKeyTypes[type];
+    elements.sshNote.textContent = note || '';
+    elements.sshNote.hidden = !note;
+    try {
+        const key = normalizeMapResult(generate_ssh_key(type, elements.sshComment.value.trim()));
+        state.ssh.key = { ...key, type };
+        elements.sshPublic.value = key.publicKey;
+        elements.sshPrivate.value = key.privateKey;
+        elements.sshFingerprint.textContent = key.fingerprint;
+        setStatus('');
+    } catch (err) {
+        setStatus(say(err), true);
+    }
 }
 
-// The names ssh-keygen gives, so the files can go straight into ~/.ssh.
 function saveSshKey(part) {
     const key = state.ssh.key;
     if (!key) return;
-    const base = key.type.startsWith('rsa') ? 'id_rsa' : 'id_ecdsa';
+    const base = sshKeyTypes[key.type].file;
     const text = part === 'public' ? key.publicKey : key.privateKey;
-    // Chrome appends .txt to an extensionless text/plain download (id_rsa.txt).
+    // Chrome appends .txt to an extensionless text/plain download (id_ecdsa.txt).
     saveFile(
         new Blob([`${text}\n`], { type: 'application/octet-stream' }),
         part === 'public' ? `${base}.pub` : base
